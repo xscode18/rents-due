@@ -10,8 +10,8 @@ const HOST = '0.0.0.0';
 const PORT = 4173; // changing this hides old saves, because browsers keep saves per address
 const URL_ = `http://localhost:${PORT}`;
 const FILES = {
-  '/': 'index.html', '/style.css': 'style.css', '/data.js': 'data.js', '/game.js': 'game.js',
-  '/art.js': 'art.js', '/town.js': 'town.js', '/rooms.js': 'rooms.js', '/sound.js': 'sound.js', '/ui.js': 'ui.js',
+  '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/data.js': 'data.js', '/game.js': 'game.js', '/market.js': 'market.js', '/offers.js': 'offers.js', '/ai.js': 'ai.js', '/fx.js': 'fx.js',
+  '/art.js': 'art.js', '/pictures.js': 'pictures.js', '/people.js': 'people.js', '/town.js': 'town.js', '/rooms.js': 'rooms.js', '/sound.js': 'sound.js', '/ui.js': 'ui.js',
 };
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 

@@ -11,15 +11,20 @@ const shuffle = list => list.map(x => [rand(), x]).sort((a, b) => a[0] - b[0]).m
 
 // ---------- setup ----------
 
+// Everything marked big in data.js only exists in the long game.
+const inGame = (G, thing) => (!thing.big || G.length !== 'medium') && (!thing.endless || G.length === 'unlimited');
+const listFor = (G, all) => Object.entries(all).filter(([, thing]) => inGame(G, thing));
+const scaleOf = p => LENGTHS[p.length].scale;
+
 // seats: [{ name, char, ai, goals: {money, career, education, wellbeing} }]
-function newGame(seats) {
+function newGame(seats, length = 'medium') {
   const G = {
-    week: 0, phase: 'news', order: [], turn: 0,
-    players: seats.map(newPlayer),
-    index: 100, crypto: 100, rentMult: 1, entryWage: 0,
+    length, week: 0, phase: 'news', order: [], turn: 0,
+    players: seats.map((seat, id) => newPlayer(seat, id, length)),
+    market: newMarket(length), gossip: [], heard: [], stories: [], deals: [], rentMult: 1, entryWage: 0, economy: newEconomy(),
+    lottery: { pot: LOTTERY.start[length], sold: {} }, bets: [], deeds: [], notices: [], front: null,
     active: {},            // headline id -> last week it applies
     headline: null, rumour: null, rumourDeck: [], weekends: shuffle(WEEKENDS.map(w => w.id)),
-    cryptoBuyers: [], cryptoSellers: [],
     event: null, receipt: null, weekend: null, winner: null, casino: null,
     log: [],
   };
@@ -28,17 +33,19 @@ function newGame(seats) {
   return G;
 }
 
-function newPlayer(seat, id) {
+function newPlayer(seat, id, length) {
   return {
-    id, name: seat.name, char: seat.char, colour: seat.colour || 0, ai: seat.ai, goals: { ...seat.goals }, extraMoney: 0,
+    id, length, name: seat.name, char: seat.char, colour: seat.colour || 0, ai: seat.ai, goals: { ...seat.goals }, extraMoney: 0,
     cash: RULES.startCash + (PERKS.extraCash[seat.char] || 0),
-    debt: 0, loan: 0, frozen: false, index: 0, crypto: 0,
+    debt: 0, frozen: false, shares: {}, ride: null, gear: 0, wager: 0, owed: 0,
     job: 'gig', raise: 0, raiseHours: 0, exp: {}, hoursWorked: 0, network: 0,
     edu: {}, wb: RULES.startWellbeing, home: 'room', lease: 0, food: 1,
     clothes: { casual: 0, smart: 0, suit: 0, ...START_CLOTHES }, items: {}, subs: {}, hustle: 0, fluShot: false,
     hours: 0, loc: 'home', did: {}, shifts: 0, studies: 0,
     seen: [], finished: false,
-    stats: { earned: 0, takeout: 0, trips: 0, interest: 0, studied: 0, fun: 0, rent: 0, casino: 0 },
+    tiers: { news: 0, card: 0, pet: 0, insurance: 0, coach: 0 }, asked: {}, lastTips: [], // see OFFERS
+    loan: null, cousin: 0, taxed: 0, taxFrom: 0, before: {},
+    stats: { earned: 0, takeout: 0, trips: 0, interest: 0, studied: 0, fun: 0, rent: 0, casino: 0, crime: 0, robbed: 0 },
   };
 }
 
@@ -51,17 +58,17 @@ const isActive = (G, id) => (G.active[id] || 0) >= G.week;
 const OUTFITS = Object.keys(CLOTHES); // worst to best
 const owns = (p, id) => p.clothes[id] > 0;
 const weeksLeft = (p, id) => Math.ceil(p.clothes[id] / (p.items.washer ? 0.5 : 1));
-const fits = (p, level) => OUTFITS.find(id => owns(p, id) && CLOTHES[id].level >= level) || null;
+const fits = (p, level) => (p.items.tracksuit ? 'suit' : null) || OUTFITS.find(id => owns(p, id) && CLOTHES[id].level >= level) || null;
 // People wear the plainest outfit that suits their job, and save the good stuff. null = nothing left.
-const wearing = p => fits(p, JOBS[p.job].dress) || [...OUTFITS].reverse().find(id => owns(p, id)) || null;
-const dressName = level => CLOTHES[OUTFITS[level - 1]].name.toLowerCase();
-const dressBlock = (p, jobId) => (JOBS[jobId].dress && !fits(p, JOBS[jobId].dress) ? `You need ${dressName(JOBS[jobId].dress)}${JOBS[jobId].dress < 3 ? ' or better' : ''}. Buy some at ${LOCATIONS.clothes.name}` : '');
+const wearing = p => (p.items.tracksuit ? 'suit' : null) || fits(p, JOBS[p.job].dress) || [...OUTFITS].reverse().find(id => owns(p, id)) || null;
+const dressName = level => (level === 3 ? 'a ' : '') + CLOTHES[OUTFITS[level - 1]].name.toLowerCase();
+const dressBlock = (p, jobId) => (JOBS[jobId].dress && !fits(p, JOBS[jobId].dress) ? `You need ${dressName(JOBS[jobId].dress)}${JOBS[jobId].dress < 3 ? ' or better' : ''}. Try ${LOCATIONS.clothes.name}${JOBS[jobId].dress === 1 ? ` or ${LOCATIONS.walmart.name}` : ''}` : '');
 const foodRoom = p => (p.items.freezer ? FOOD.freezerMax : p.items.fridge ? FOOD.fridgeMax : FOOD.max);
 
 // One week of wear. Returns the outfit that just fell apart, if any.
 function wearClothes(p) {
   const id = wearing(p);
-  if (!id) return null;
+  if (!id || p.items.tracksuit) return null;
   p.clothes[id] = Math.max(0, p.clothes[id] - (p.items.washer ? 0.5 : 1));
   return p.clothes[id] ? null : id;
 }
@@ -76,24 +83,25 @@ function eduPoints(p) {
     const path = PATHS[id];
     return sum + path.points * Math.min(1, (e.stage + e.hours / path.hours) / path.stages);
   }, 0);
-  return Math.min(100, total);
+  return Math.min(100 * scaleOf(p), total);
 }
 
 function careerPoints(p) {
   const level = p.job === 'apprentice' && p.edu.trades ? p.edu.trades.stage * APPRENTICE_RAISE.status : 0;
-  const experience = Math.min(RULES.maxExperience, p.hoursWorked / RULES.hoursPerCareerPoint);
-  return Math.min(100, JOBS[p.job].status + level + experience + p.network);
+  const experience = Math.min(RULES.maxExperience * scaleOf(p), p.hoursWorked / RULES.hoursPerCareerPoint);
+  return Math.min(100 * scaleOf(p), JOBS[p.job].status + level + experience + p.network + (p.items.building ? TREASURE.buildingCareer : 0));
 }
 
-const netWorth = (G, p) => p.cash - p.debt - p.loan + p.index * G.index + p.crypto * G.crypto;
+const netWorth = (G, p) => p.cash - p.debt + invested(G, p);
 
-function targetsFor(goals) {
-  return Object.fromEntries(GOALS.map(g => [g, Math.round(RULES.targets[g].base + goals[g] * RULES.targets[g].per)]));
+function targetsFor(goals, length) {
+  const { targets } = LENGTHS[length];
+  return Object.fromEntries(GOALS.map(g => [g, Math.round(targets[g].base + goals[g] * targets[g].per)]));
 }
 
 function goalStatus(G, p) {
   const now = { money: Math.floor(netWorth(G, p)), career: careerPoints(p), education: eduPoints(p), wellbeing: p.wb };
-  const target = targetsFor(p.goals);
+  const target = targetsFor(p.goals, p.length);
   target.money += p.extraMoney;
   const pct = {};
   GOALS.forEach(g => { pct[g] = clamp(now[g] / target[g], 0, 1); });
@@ -113,9 +121,19 @@ function drawRumour(G) {
 
 function startWeek(G) {
   G.week++;
+  G.notices = [];
+  drawLottery(G);
+  settleDares(G);
+  G.front = G.week > 1 ? frontPage(G) : null;
+  moveEconomy(G);
   moveMarkets(G);
   applyHeadline(G);
+  recordPrices(G);
   drawRumour(G);
+  drawGossip(G);
+  drawStories(G);
+  drawDeals(G);
+  if ((G.week + 1) % TAX.every === 0) G.notices.push('Tax time is next week.');
   // Whoever is furthest behind goes first and gets first pick of the jobs.
   const place = shuffle(G.players.map(p => p.id));
   G.order = place.sort((a, b) => overall(G, G.players[a]) - overall(G, G.players[b]));
@@ -123,28 +141,19 @@ function startWeek(G) {
   G.phase = 'news';
 }
 
-function moveMarkets(G) {
-  if (G.week === 1) return;
-  G.index *= 1 + between(...RULES.indexWeek);
-  const crowd = (G.cryptoBuyers.length > 1 ? 0.08 : 0) - (G.cryptoSellers.length > 1 ? 0.08 : 0);
-  G.crypto = Math.max(5, G.crypto * (1 + between(...RULES.cryptoWeek) + crowd));
-  G.cryptoBuyers = [];
-  G.cryptoSellers = [];
-}
-
 function applyHeadline(G) {
   const h = HEADLINES.find(x => x.id === G.rumour);
   if (!h) { G.headline = { title: 'Slow news week', text: pick(QUIET_WEEKS) }; return; }
   if (rand() > h.sure) {
-    const dud = h.dud || { title: 'False alarm', text: `Everyone panicked about "${h.title.toLowerCase()}". Nothing happened.` };
-    if (dud.crypto) G.crypto *= dud.crypto;
+    const dud = h.dud || { title: 'False alarm', text: `Everyone panicked about "${h.title}". Nothing happened.` };
+    if (dud.crypto) G.market.crypto.price *= dud.crypto;
     G.headline = { title: dud.title, text: dud.text };
     return;
   }
   if (h.weeks) G.active[h.id] = G.week + h.weeks - 1;
-  if (h.rent) G.rentMult *= h.rent;
-  if (h.index) G.index *= h.index;
-  if (h.crypto) G.crypto *= h.crypto;
+  if (h.rent) G.rentMult = Math.min(3, G.rentMult * h.rent); // even landlords have limits
+  if (h.market) Object.values(G.market).forEach(s => { s.price *= h.market; });
+  if (h.crypto) G.market.crypto.price *= h.crypto;
   if (h.entryWage) G.entryWage += h.entryWage;
   if (h.cash) G.players.forEach(p => { p.cash += h.cash; });
   if (h.flu) G.players.filter(p => !p.fluShot).forEach(p => { p.wb = clamp(p.wb - h.flu, 0, 100); });
@@ -155,16 +164,18 @@ const current = G => G.players[G.order[G.turn]];
 
 function startTurn(G) {
   const p = current(G);
-  Object.assign(p, { loc: 'home', did: {}, shifts: 0, studies: 0, hours: weekHours(p) });
+  Object.assign(p, { loc: 'home', did: {}, shifts: 0, studies: 0, hours: startHours(p), owed: 0 });
   G.casino = null;
-  G.event = drawPersonal(G, p);
+  G.event = drawPopup(G, p);
   G.phase = G.event ? 'event' : 'turn';
 }
-const tiredHours = p => (p.wb < 25 ? 15 : p.wb < 40 ? 5 : 0);
-const weekHours = p => RULES.hoursPerWeek - tiredHours(p) + (p.items.coffee ? COFFEE_HOURS : 0);
+const maxNetwork = p => RULES.maxNetwork * scaleOf(p);
+const tiredHours = p => (RULES.tired.find(([below]) => p.wb < below) || [0, 0])[1];
+const weekHours = p => RULES.hoursPerWeek - tiredHours(p) + (p.items.coffee ? COFFEE_HOURS : 0) + (p.items.robotvac ? ROBOT_HOURS : 0) + (p.items.watch ? TREASURE.watchHours : 0);
+
+const startHours = p => Math.max(0, weekHours(p) - p.owed); // hours lost in the alley can carry over
 
 function drawPersonal(G, p) {
-  if (G.week === 1 || rand() > 0.65) return null;
   const studying = Object.keys(PATHS).some(id => enrolled(p, id));
   const usable = e => !(e.need === 'job' && p.job === 'gig') && !(e.need === 'course' && !studying) && !(e.bad && farBehind(G, p));
   let options = PERSONAL.filter(e => usable(e) && !p.seen.includes(e.id));
@@ -176,15 +187,20 @@ function drawPersonal(G, p) {
 
 function chooseEvent(G, choiceIndex) {
   const p = current(G);
-  const choice = PERSONAL.find(e => e.id === G.event.id).choices[choiceIndex];
+  const event = popup(G), choice = event.choices[choiceIndex];
+  if (choice.block) return;
+  if (choice.run) { Object.assign(G.event, { title: event.title, who: event.who, player: event.player }); G.event.result = { changes: [], ...choice.run() }; say(G, `${p.name}: ${choice.label.toLowerCase()}`, p); return; }
   const before = applyEffect(G, p, choice);
-  let text = choice.text || '';
+  let text = choice.text || '', lost = choice.cash || 0;
   let changes = before;
   if (choice.chance !== undefined) {
     const outcome = rand() < choice.chance ? choice.win : choice.lose;
     changes = [...before, ...applyEffect(G, p, outcome)];
     text = outcome.text;
+    lost += outcome.cash || 0;
   }
+  const refund = event.bad && lost < 0 ? Math.round(-lost * covered(p, 'bills')) : 0;
+  if (refund) { p.cash += refund; changes = [...changes, { label: `Insurance paid back ${cash$(refund)}`, good: true }]; }
   G.event.result = { text, changes };
   say(G, `${p.name}: ${choice.label.toLowerCase()}`, p);
 }
@@ -194,7 +210,7 @@ function applyEffect(G, p, e) {
   const out = [];
   const add = (label, good) => out.push({ label, good });
   const money = (e.cash || 0) + (e.shiftPay ? Math.round(e.shiftPay * wageFor(G, p, p.job)) : 0);
-  if (money) { p.cash += money; if (p.cash < 0) { p.debt -= p.cash; p.cash = 0; } add((money > 0 ? '+' : '') + cash$(money), money > 0); }
+  if (money) { p.cash += money; const short = Math.max(0, -p.cash); p.debt += short; p.cash += short; add((money > 0 ? '+' : '') + cash$(money), money > 0); if (short) add(`${cash$(short)} of it went on your card`, false); }
   if (e.wb) { p.wb = clamp(p.wb + e.wb, 0, 100); add(`${e.wb > 0 ? '+' : ''}${e.wb} Wellbeing`, e.wb > 0); }
   if (e.hours) { p.hours = clamp(p.hours + e.hours, 0, 99); add(`${e.hours} h`, e.hours > 0); }
   if (e.food) {
@@ -202,8 +218,9 @@ function applyEffect(G, p, e) {
     p.food += clamp(e.food, 0, Math.max(0, room));
     add(room > 0 ? `+${e.food} week of food` : 'No room to store the food', room > 0);
   }
-  if (e.network) { p.network = Math.min(RULES.maxNetwork, p.network + e.network); add(`+${e.network} Career`, true); }
-  if (e.hustle) { p.hustle = Math.min(HUSTLE.max, p.hustle + e.hustle); add(`+${e.hustle} side hustle`, true); }
+  const upTo = (key, by, max, label) => { const was = p[key]; p[key] = Math.min(max, was + by); add(p[key] > was ? `+${p[key] - was} ${label}` : `${label} is already maxed out`, p[key] > was); };
+  if (e.network) upTo('network', e.network, maxNetwork(p), 'Career');
+  if (e.hustle) upTo('hustle', e.hustle, HUSTLE.max, 'side hustle');
   if (e.study) {
     const id = Object.keys(PATHS).find(x => enrolled(p, x));
     if (id) { addStudy(p, id, e.study); add(`+${e.study} h of ${PATHS[id].name}`, true); }
@@ -219,26 +236,30 @@ function endTurn(G) {
   let bill = 0;
   const charge = (label, amount) => { bill += amount; lines.push({ label, amount: -amount }); };
 
-  const hustlePay = Math.round(p.hustle * HUSTLE.perLevel * between(0.4, 1.6) * (perk(p) === 'hustle' ? PERKS.hustlePay : 1));
+  const hustlePay = Math.round(p.hustle * HUSTLE.perLevel * G.economy.pay * between(0.4, 1.6) * (perk(p) === 'hustle' ? PERKS.hustlePay : 1));
   if (hustlePay) { p.cash += hustlePay; p.stats.earned += hustlePay; lines.push({ label: 'Side hustle sales', amount: hustlePay }); }
   if (p.hustle && !p.did.hustle && rand() < 0.3) p.hustle--;
-  if (G.week % 4 === 0 && farBehind(G, p)) { p.cash += RULES.benefit; lines.push({ label: 'Government benefit (you looked like you needed it)', amount: RULES.benefit }); }
+  if (G.week % 4 === 0 && farBehind(G, p)) { const benefit = todays(G, RULES.benefit); p.cash += benefit; lines.push({ label: 'Government benefit (you looked like you needed it)', amount: benefit }); }
+  const cousin = cousinPays(G, p);
+  if (cousin) lines.push(cousin);
+
+  lines.push(...burglary(G, p));
 
   const rent = rentFor(G, p);
   charge(`Rent: ${home.name.toLowerCase()}`, rent);
   p.stats.rent += rent;
   let wb = weekWellbeing(p);
-  if (p.food > 0) { p.food--; lines.push({ label: 'You ate your groceries', amount: 0 }); }
-  else { charge('Delivery apps, because you had no food (-4 Wellbeing)', RULES.takeout); p.stats.takeout++; }
+  if (p.items.jar) { p.cash += TREASURE.jarCash; lines.push({ label: 'Money next to the jar. Do not ask', amount: TREASURE.jarCash }); }
+  if (p.items.donut) { p.food = Math.max(1, p.food); lines.push({ label: 'You licked the gold donut', amount: 0 }); }
+  else if (p.food > 0) { p.food--; lines.push({ label: 'You ate your groceries', amount: 0 }); }
+  else { charge('Delivery apps, because you had no food (-4 Wellbeing)', todays(G, RULES.takeout)); p.stats.takeout++; }
   if (!wearing(p)) { lines.push({ label: 'You own no clothes (-4 Wellbeing)', amount: 0 }); }
   const wornOut = wearClothes(p);
   if (wornOut) lines.push({ label: `Your ${CLOTHES[wornOut].name.toLowerCase()} wore out`, amount: 0, warn: true });
-  Object.keys(SUBS).filter(id => subDue(p, id)).forEach(id => charge(SUBS[id].name, SUBS[id].price));
-  if (p.loan > 0 && !p.studies) {
-    const pay = Math.min(p.loan, RULES.loanPayment);
-    p.loan -= pay;
-    charge('Student loan payment', pay);
-  }
+  Object.keys(SUBS).filter(id => subDue(p, id)).forEach(id => charge(SUBS[id].name, todays(G, SUBS[id].price)));
+  tierBills(G, p).forEach(b => charge(b.label, b.amount));
+  const gas = p.ride && RIDES[p.ride].weekly;
+  if (gas) charge('Gas and insurance', todays(G, gas));
   const interest = Math.round(p.debt * interestRate(G, p));
   if (interest) { p.debt += interest; p.stats.interest += interest; lines.push({ label: 'Card interest (added to debt)', amount: -interest }); }
 
@@ -246,38 +267,44 @@ function endTurn(G) {
   p.cash -= paid;
   const short = bill - paid;
   if (short) { p.debt += short; lines.push({ label: 'Put on the credit card', amount: short, debt: true }); }
-  if (p.debt > RULES.collectionsAt && !p.frozen) { wb -= 4; lines.push({ label: 'Collections calls (-4 Wellbeing)', amount: 0 }); }
+  if (p.debt > Math.max(RULES.collectionsAt, cardLimit(p) * 1.2) && !p.frozen) { wb -= 4; lines.push({ label: 'Collections calls (-4 Wellbeing)', amount: 0 }); }
   p.wb = clamp(p.wb + wb, 0, 100);
   p.hours = 0;
 
-  if (goalStatus(G, p).done && !p.finished) { p.finished = true; say(G, `${p.name} has hit every target!`, p); }
+  if (goalStatus(G, p).done && !p.finished && G.length !== 'unlimited') { p.finished = true; say(G, `${p.name} has hit every target!`, p); }
   G.receipt = { lines, wb, bill, short };
   G.phase = 'receipt';
 }
 
 // The Wellbeing a week brings or takes, before any debt collectors call.
 const weekWellbeing = p => HOMES[p.home].wb - RULES.weeklyDrain + (perk(p) === 'calm' ? PERKS.calmWb : 0)
-  + (p.food ? (p.items.airfryer ? AIRFRYER_WB : 0) : -4) - (wearing(p) ? 0 : 4);
-const rentFor = (G, p) => Math.round(HOMES[p.home].rent * (p.lease || G.rentMult));
+  + (p.food ? (p.items.airfryer ? AIRFRYER_WB : 0) : -4) - (wearing(p) ? 0 : 4) + (subDue(p, 'spa') ? SPA_WB : 0) + (p.items.hottub ? HOTTUB_WB : 0) + (p.items.egg ? TREASURE.eggWb : 0) + tierWellbeing(p);
+const rentFor = (G, p) => (p.items.moon ? 0 : 1) * Math.round(HOMES[p.home].rent * (p.lease || rentLevel(G)));
+const rentLevel = G => G.rentMult * G.economy.level;
 // Cancelling mid-week still costs that week.
 const subDue = (p, id) => p.subs[id] || p.did[`used:${id}`];
 
 // What the week will cost, shown on screen so nobody is surprised.
 function weeklyBill(G, p) {
-  const subs = Object.keys(SUBS).filter(id => subDue(p, id)).reduce((sum, id) => sum + SUBS[id].price, 0);
-  const loan = p.loan > 0 && !p.studies ? Math.min(p.loan, RULES.loanPayment) : 0;
-  return rentFor(G, p) + subs + loan + (p.food ? 0 : RULES.takeout);
+  const subs = Object.keys(SUBS).filter(id => subDue(p, id)).reduce((sum, id) => sum + todays(G, SUBS[id].price), 0);
+  const gas = todays(G, (p.ride && RIDES[p.ride].weekly) || 0), signed = tierBills(G, p).reduce((sum, b) => sum + b.amount, 0);
+  return rentFor(G, p) + subs + signed + gas + (p.food ? 0 : todays(G, RULES.takeout));
 }
 function interestRate(G, p) {
   if (p.frozen) return 0;
-  return (isActive(G, 'rates') ? 0.05 : RULES.interest) * (perk(p) === 'credit' ? 0.5 : 1);
+  return ((p.tiers.card ? tierOf(p, 'card').interest : RULES.interest) + (isActive(G, 'rates') ? 0.02 : 0)) * (perk(p) === 'credit' ? 0.5 : 1);
 }
 
 function nextTurn(G) {
   G.receipt = null;
   G.turn++;
   if (G.turn < G.order.length) { G.phase = 'pass'; return; }
+  if (!G.weekends.length && G.length !== 'medium') { // longer games go round again, but never repeats one straight away
+    const next = shuffle(WEEKENDS.map(w => w.id));
+    G.weekends = next[0] === G.lastWeekend ? [...next.slice(1), next[0]] : next;
+  }
   if (G.week % RULES.weekendEvery === 0 && G.weekends.length) {
+    G.lastWeekend = G.weekends[0];
     G.weekend = { id: G.weekends[0], picks: {}, results: null };
     G.weekends = G.weekends.slice(1);
     G.phase = 'weekend';
@@ -301,9 +328,10 @@ function pickWeekend(G, id, option) {
 // Everyone finishes the round, then we look for a winner.
 function endWeek(G) {
   G.weekend = null;
+  if (G.length === 'unlimited') { startWeek(G); return; }
   G.players.forEach(p => { if (goalStatus(G, p).done) p.finished = true; });
   const finished = G.players.filter(p => p.finished);
-  if (finished.length || G.week >= RULES.lastWeek) {
+  if (finished.length || G.week >= LENGTHS[G.length].weeks) {
     const pool = finished.length ? finished : G.players;
     G.winner = [...pool].sort((a, b) => score(G, b) - score(G, a))[0].id;
     G.byTime = !finished.length;
@@ -312,8 +340,30 @@ function endWeek(G) {
   }
   startWeek(G);
 }
+// The unlimited game ends when the players decide to retire. The best life score wins.
+function retire(G) {
+  G.winner = [...G.players].sort((a, b) => score(G, b) - score(G, a))[0].id;
+  G.byTime = false;
+  G.phase = 'over';
+}
+// Everything a life was worth, out of 1000. Treasures count, so buying something silly is never a waste.
+function lifeScore(G, p) {
+  const { now } = goalStatus(G, p), clamp = n => Math.min(1, Math.max(0, n));
+  const share = {
+    money: clamp(Math.log(Math.max(1, now.money) / LIFE.money.from) / Math.log(LIFE.money.full / LIFE.money.from)),
+    career: clamp(now.career / LIFE.career.full),
+    education: clamp(now.education / LIFE.education.full),
+    wellbeing: clamp(now.wellbeing / LIFE.wellbeing.full),
+    treasures: Object.keys(TREASURES).filter(id => p.items[id]).length / Object.keys(TREASURES).length,
+  };
+  const parts = Object.fromEntries(Object.keys(LIFE).map(key => [key, Math.round(share[key] * LIFE[key].points)]));
+  const total = Object.values(parts).reduce((sum, n) => sum + n, 0);
+  const [, grade, rank, remark] = LIFE_RANKS.find(([least]) => total >= least);
+  return { parts, total, grade, rank, remark };
+}
 // Tie-breaker: how far past their own targets each finisher went. Without a finisher, plain progress.
 function score(G, p) {
+  if (G.length === 'unlimited') return lifeScore(G, p).total;
   const s = goalStatus(G, p);
   return s.overall * 100 + GOALS.reduce((sum, g) => sum + Math.min(2, Math.max(0, s.now[g] / s.target[g])), 0);
 }
@@ -321,12 +371,12 @@ function score(G, p) {
 // ---------- travel ----------
 
 function travelHours(G, p, to) {
-  if (p.loc === to) return 0;
-  if (p.items.ebike) return 1;
+  if (p.loc === to || p.items.jet) return 0;
   const a = LOCATIONS[p.loc], b = LOCATIONS[to];
   const distance = Math.hypot(a.x - b.x, a.y - b.y);
-  const base = distance < 330 ? 1 : distance < 640 ? 2 : 3;
-  return Math.max(1, base - (perk(p) === 'travel' ? 1 : 0)) + (isActive(G, 'strike') ? 1 : 0);
+  const band = TRIPS.filter(max => distance > max).length;
+  const base = (p.ride ? RIDES[p.ride].hours : BUS)[band];
+  return base - (perk(p) === 'travel' && base >= PERKS.shortcut ? 1 : 0) + (!p.ride && isActive(G, 'strike') ? 1 : 0);
 }
 
 function travel(G, to) {
@@ -339,6 +389,39 @@ function travel(G, to) {
   return true;
 }
 
+// ---------- robberies ----------
+function robbed(G, p, chance, most) {
+  if (p.cash < ROBBERY.minCash || rand() > chance || farBehind(G, p) || guarded(p)) return null;
+  const lost = Math.round(Math.min(p.items.safe ? ROBBERY.withSafe : most, p.cash * between(...ROBBERY.share)));
+  return lost;
+}
+// Returns what the insurance paid back.
+function take(p, lost) {
+  const back = Math.round(lost * covered(p, 'stolen'));
+  p.cash += back - lost;
+  p.stats.robbed += lost - back;
+  return back;
+}
+
+// Checked after each trip. Returns what to tell the player, or an empty string.
+function mugging(G, p) {
+  const lost = robbed(G, p, ROBBERY.street, ROBBERY.streetMax);
+  if (!lost) return '';
+  const back = take(p, lost);
+  say(G, `${p.name} got mugged`, p);
+  if (back) return `Mugged! They took ${cash$(lost)}, and your insurance paid back ${cash$(back)}.`;
+  return p.items.safe ? `Mugged! They only got ${cash$(lost)}. The rest is in your safe.` : `Mugged! You lost ${cash$(lost)}. A safe from ${LOCATIONS.tech.name} would have helped.`;
+}
+// Checked once a week, for the receipt.
+function burglary(G, p) {
+  const lost = robbed(G, p, ROBBERY.home, ROBBERY.homeMax);
+  if (!lost) return [];
+  if (p.items.safe) return [{ label: 'Burglars broke in, met your safe and left', amount: 0 }];
+  const back = take(p, lost);
+  say(G, `${p.name} got burgled`, p);
+  return [{ label: 'Burglars broke in. A safe would have stopped them', amount: -lost, warn: true }, ...(back ? [{ label: 'Your insurance paid some of it back', amount: back }] : [])];
+}
+
 // ---------- jobs and study ----------
 
 function wageFor(G, p, jobId) {
@@ -347,7 +430,7 @@ function wageFor(G, p, jobId) {
   if (jobId === 'apprentice' && p.edu.trades) wage += p.edu.trades.stage * APPRENTICE_RAISE.wage;
   if (job.ai && isActive(G, 'aiWave') && !eduDone(p, 'certificate')) wage *= 0.75;
   if (jobId === 'gig' && isActive(G, 'surge')) wage *= 1.6;
-  return Math.round(wage * 100) / 100;
+  return Math.round(wage * G.economy.pay * 100) / 100;
 }
 
 const seatsLeft = (G, jobId) => JOBS[jobId].seats - G.players.filter(p => p.job === jobId).length;
@@ -356,18 +439,20 @@ const expIn = (p, jobs) => jobs.reduce((s, j) => s + (p.exp[j] || 0), 0);
 // Why a player can't have a job right now. Empty string means they can.
 function jobBlock(G, p, jobId) {
   const job = JOBS[jobId];
+  if (!inGame(G, job)) return 'Only in the long game';
   if (p.job === jobId) return 'You already work here';
-  const missing = (job.needs || []).find(id => !eduDone(p, id));
-  if (missing) return `Needs: ${PATHS[missing].name}`;
-  if (job.enrolled && !p.edu[job.enrolled]) return `Needs: enrolled in ${PATHS[job.enrolled].name}`;
   if (job.enrolled && eduDone(p, job.enrolled)) return 'You outgrew this one';
-  if (job.exp && expIn(p, job.exp.of) < job.exp.hours) return `Needs: ${job.exp.hours} h as ${job.exp.of.map(j => JOBS[j].name.toLowerCase()).join(' or ')} (you have ${expIn(p, job.exp.of)})`;
+  const needs = (job.needs || []).filter(id => !eduDone(p, id)).map(id => PATHS[id].name);
+  if (job.enrolled && !p.edu[job.enrolled]) needs.push(`enrolled in ${PATHS[job.enrolled].name}`);
+  if (job.exp && expIn(p, job.exp.of) < job.exp.hours) needs.push(`${job.exp.hours} h as ${job.exp.of.map(j => JOBS[j].name.toLowerCase()).join(' or ')} (you have ${expIn(p, job.exp.of)})`);
+  if (needs.length) return `Needs: ${needs.join(', plus ')}`;
   if (seatsLeft(G, jobId) < 1) return `Taken by ${G.players.filter(q => q.job === jobId).map(q => q.name).join(' and ')}`;
   return '';
 }
 
 function takeJob(G, p, jobId) {
   Object.assign(p, { job: jobId, raise: 0, raiseHours: 0 });
+  note(G, p, 'hired', 1, JOBS[jobId].name.toLowerCase());
   say(G, `${p.name} is now: ${JOBS[jobId].name.toLowerCase()}`, p);
 }
 
@@ -377,7 +462,7 @@ const shiftTiredness = (p, jobId) => {
   return base + (JOBS[jobId].tiring || 0);
 };
 const studyTiredness = p => (p.studies < 3 ? 1 : p.studies < 5 ? 2 : 5);
-const studyCost = p => RULES.studyHours - (perk(p) === 'study' ? 1 : 0) - (p.subs.assistant ? 1 : 0);
+const studyCost = p => RULES.studyHours - (perk(p) === 'study' && p.studies < PERKS.studySessions ? 1 : 0) - (p.subs.assistant ? 1 : 0) - (p.items.desk ? 1 : 0);
 
 function workShift(G, p, jobId) {
   const hours = Math.min(RULES.shiftHours, p.hours);
@@ -400,17 +485,19 @@ function addStudy(p, id, hours) {
   if (e.hours < PATHS[id].hours) return `${PATHS[id].name}: ${e.hours} of ${PATHS[id].hours} h`;
   Object.assign(e, { stage: e.stage + 1, hours: 0, paid: false, workMark: p.exp.apprentice || 0 });
   if (!eduDone(p, id)) return `${PATHS[id].name}: part ${e.stage} of ${PATHS[id].stages} done!`;
+  p.did.graduated = PATHS[id].name.toLowerCase();
   return `Finished: ${PATHS[id].name}! Frame it.`;
 }
 
-const tuition = (G, id) => Math.round(PATHS[id].cost * (isActive(G, 'tuition') ? 0.7 : 1));
+const tuition = (G, p, id) => Math.round(PATHS[id].cost * G.economy.level * (isActive(G, 'tuition') ? 0.7 : 1) * (perk(p) === 'study' && !PATHS[id].big ? PERKS.tuition : 1));
 
 function enrolBlock(p, id) {
   const path = PATHS[id];
   const e = p.edu[id];
+  if (path.after && !eduDone(p, path.after)) return `Finish this first: ${PATHS[path.after].name}`;
   if (!path.workHours || !e || !e.stage) return '';
   const done = (p.exp.apprentice || 0) - e.workMark;
-  return done >= path.workHours ? '' : `Work ${path.workHours - done} more hours as an apprentice first`;
+  return done >= path.workHours ? '' : `Work ${path.workHours - done} more hours as ${JOBS.apprentice.name.toLowerCase()} first`;
 }
 
 // ---------- actions ----------
@@ -428,12 +515,19 @@ function actionsHere(G) {
   if (cardsLive(G)) { addCards(G, p, add); return list; } // finish the hand first
   addWork(G, p, add);
   addStudyActions(G, p, add);
-  addFun(p, add);
+  addFun(G, p, add);
   if (p.loc === 'home') addHome(G, p, add);
   if (p.loc === 'jobs') addJobBoard(G, p, add);
-  if (p.loc === 'walmart') addShop(G, p, add);
-  if (p.loc === 'clothes') addClothes(p, add);
+  if (p.loc === 'housing') addHousing(G, p, add);
+  if (p.loc === 'tims') addMeals(G, p, add);
+  if (SHOPS[p.loc]) goodsAt(G, p.loc).forEach(key => addProduct(p, add, SHOPS[p.loc].group(key), key, product(G, p, key)));
+  if (p.loc === 'walmart') addTickets(G, p, add);
+  if (p.loc === 'outlet') addDeals(G, p, add);
+  if (G.length === 'unlimited') addTreasures(G, p, add);
+  if (p.loc === 'rec') addSubs(G, p, add, ['gym', 'spa']);
+  if (p.loc === 'clothes') addClothes(G, p, add);
   if (p.loc === 'casino') addCasino(G, p, add);
+  if (p.loc === 'alley') addAlley(G, p, add);
   if (p.loc === 'bank') addBank(G, p, add);
   if (p.loc === 'hospital') add('flu', 'Look after yourself', 'Get a flu shot', 'Free, and works all game.', 1, 0, () => { p.fluShot = true; return 'Protected. You got a sticker.'; }, p.fluShot ? 'Already done' : '');
   return list;
@@ -460,17 +554,17 @@ function addWork(G, p, add) {
   }
   if (p.job !== 'gig' && p.loc === job.loc) {
     const due = p.raiseHours >= 60;
-    add('raise', 'Work', 'Ask for a raise', 'About a 2 in 3 chance of +$2/h. Up to three raises per job.', 1, 0, () => {
-      if (rand() < 0.65) { p.raise += 2; p.raiseHours = 0; return '+$2 an hour! You practised in the mirror.'; }
+    add('raise', 'Work', 'Ask for a raise', `${Math.round(coachOf(p).odds * 100)}% chance of +$${coachOf(p).raise}/h. Up to +$${RAISE.raise * RAISE.most}/h per job.`, 1, 0, () => {
+      if (rand() < coachOf(p).odds) { p.raise += coachOf(p).raise; p.raiseHours = 0; return `+$${coachOf(p).raise} an hour! You practised in the mirror.`; }
       p.raiseHours = 30;
       return '"Not this quarter." You got a branded mug.';
-    }, p.raise >= 6 ? 'They are out of raises' : due ? '' : `Work ${60 - p.raiseHours} more hours here first`);
+    }, p.raise >= RAISE.raise * RAISE.most ? 'They are out of raises' : due ? '' : `Work ${60 - p.raiseHours} more hours here first`);
   }
   if (p.loc === 'home') shift('gig', 'Drive for Uber', ' on average, tips vary');
 }
 
 function addStudyActions(G, p, add) {
-  Object.entries(PATHS).forEach(([id, path]) => {
+  listFor(G, PATHS).forEach(([id, path]) => {
     const here = p.loc === path.loc || (path.online && p.loc === 'home' && p.items.laptop);
     if (!here || eduDone(p, id)) return;
     const e = p.edu[id] || { stage: 0, hours: 0, paid: false };
@@ -483,30 +577,24 @@ function addStudyActions(G, p, add) {
       }, '', '+Education');
       return;
     }
-    const fee = tuition(G, id);
-    const enrol = loan => () => {
-      p.edu[id] = { ...e, paid: true };
-      if (loan) p.loan += fee;
-      return `Enrolled: ${path.name}${part}. ${loan ? 'Future you will pay.' : 'Ouch.'}`;
-    };
+    const fee = tuition(G, p, id);
     const note = `${path.blurb} ${path.hours} h${path.stages > 1 ? ` per part, ${path.points} Education in total` : `, +${path.points} Education`}.`;
-    add(`enrol:${id}`, 'Start a course and pay now', `${path.name}${part}`, note, 0, fee, enrol(false), enrolBlock(p, id));
-    if (path.loan) add(`loan:${id}`, 'Or start on a student loan', `${path.name}${part}`, `Borrow ${cash$(fee)}, with no interest. You pay back $${RULES.loanPayment} in weeks you don't study.`, 0, 0, enrol(true), enrolBlock(p, id));
+    add(`enrol:${id}`, 'Start a course', `${path.name}${part}`, note, 0, fee, () => { p.edu[id] = { ...e, paid: true }; return `Enrolled: ${path.name}${part}. Ouch.`; }, enrolBlock(p, id));
   });
 }
 
 function funGain(p, id) {
   const base = FUN[id].gains[p.did[id] || 0];
   if (!base) return 0;
-  if (id === 'rest') return base + (p.items.mattress ? 3 : 0) + (p.subs.streaming ? 2 : 0);
+  if (id === 'rest') return base + (p.items.mattress ? 3 : 0) + (p.items.tv ? TV_REST : 0) + (p.subs.streaming ? 2 : 0);
   return base + (id === 'workout' && p.subs.gym ? 2 : 0);
 }
 
-function addFun(p, add) {
+function addFun(G, p, add) {
   Object.entries(FUN).filter(([, f]) => f.loc === p.loc).forEach(([id, f]) => {
     const gain = funGain(p, id);
-    const cost = id === 'workout' && p.subs.gym ? 0 : f.cost;
-    add(`fun:${id}`, 'Look after yourself', f.name, gain ? 'Works less each time this week.' : 'Enough of that for one week.', f.hours, cost, () => {
+    const cost = id === 'workout' && p.subs.gym ? 0 : todays(G, f.cost);
+    add(`fun:${id}`, f.group || (p.loc === 'rec' ? 'Get moving' : 'Look after yourself'), f.name, gain ? 'Works less each time this week.' : 'Enough of that for one week.', f.hours, cost, () => {
       p.wb = clamp(p.wb + gain, 0, 100);
       p.stats.fun += f.hours;
       p.did[id] = (p.did[id] || 0) + 1;
@@ -516,60 +604,123 @@ function addFun(p, add) {
 }
 
 function addHome(G, p, add) {
-  add('hustle', 'Work', 'Build your side hustle', `Level ${p.hustle} of ${HUSTLE.max}. Pays about ${cash$(HUSTLE.perLevel)} per level every week, but fades if you ignore it.`, HUSTLE.hours, 0, () => {
+  add('hustle', 'Work', 'Build your side hustle', `Level ${p.hustle} of ${HUSTLE.max}. Pays about ${cash$(HUSTLE.perLevel * G.economy.pay)} per level every week, but fades if you ignore it.`, HUSTLE.hours, 0, () => {
     p.hustle++; p.did.hustle = 1;
     return `Side hustle is now level ${p.hustle}`;
   }, p.hustle >= HUSTLE.max ? 'As big as it gets' : '');
-  Object.entries(SUBS).forEach(([id, s]) => {
-    if (p.subs[id]) add(`cancel:${id}`, 'Subscriptions', `Cancel: ${s.name}`, 'One hour on hold. They will ask why. They will be hurt.', 1, 0, () => { p.subs[id] = false; p.did[`used:${id}`] = 1; return `Cancelled. You still pay for this week.`; });
-    else add(`sub:${id}`, 'Subscriptions', `Subscribe: ${s.name}`, `${s.blurb} ${cash$(s.price)} a week.`, 0, 0, () => { p.subs[id] = true; return 'First month feels free. It is not.'; });
+  addSubs(G, p, add, Object.keys(SUBS));
+  addTierCancels(G, p, add);
+}
+
+function addSubs(G, p, add, ids) {
+  ids.forEach(id => {
+    const s = SUBS[id], group = 'Weekly subscriptions';
+    if (p.subs[id]) add(`cancel:${id}`, group, `Cancel: ${s.name}`, 'One hour on hold. They will ask why. They will be hurt.', 1, 0, () => { p.subs[id] = false; p.did[`used:${id}`] = 1; return 'Cancelled. You still pay for this week.'; });
+    else add(`sub:${id}`, group, `Subscribe: ${s.name}`, `${s.blurb} ${cash$(todays(G, s.price))} a week.`, 0, 0, () => { p.subs[id] = true; return 'First month feels free. It is not.'; });
   });
-  if (!p.lease) add('lease', 'Housing', 'Lock in your lease', `Freezes your rent at today's price until you move.`, 1, 80, () => { p.lease = G.rentMult; return 'Signed. The landlord sighed.'; });
-  Object.entries(HOMES).filter(([id]) => id !== p.home).forEach(([id, h]) => {
-    const rent = Math.round(h.rent * G.rentMult);
-    add(`move:${id}`, 'Housing', `Move to: ${h.name}`, `${h.blurb} ${cash$(rent)} a week. Moving costs one week's rent.`, 4, rent, () => { p.home = id; p.lease = 0; say(G, `${p.name} moved: ${h.name.toLowerCase()}`, p); return `Welcome to your ${h.name.toLowerCase()}. Something already leaks.`; });
+}
+
+function addHousing(G, p, add) {
+  add('lease', 'Your lease', p.lease ? 'Your lease is signed' : 'Sign a lease', `Freezes your rent at ${cash$(rentFor(G, p))} a week until you move, even if rents go up.`, LEASE.hours, todays(G, LEASE.price), () => { p.lease = rentLevel(G); return 'Signed. The landlord sighed.'; }, p.lease ? 'Already signed' : '');
+  listFor(G, HOMES).forEach(([id, h]) => {
+    const rent = Math.round(h.rent * rentLevel(G));
+    add(`move:${id}`, 'Homes for rent', h.name, `${h.blurb} ${cash$(rent)} a week.`, 4, rent, () => { p.home = id; p.lease = 0; note(G, p, 'moved', 1, h.name.toLowerCase()); say(G, `${p.name} moved: ${h.name.toLowerCase()}`, p); return `Welcome to your ${h.name.toLowerCase()}. Something already leaks.`; }, id === p.home ? 'You live here' : '');
   });
+}
+
+function addMeals(G, p, add) {
+  add('meals', 'Food', 'A week of Tim Snortons meals', `Feeds you for one week. Usually costs more than groceries, but takes no time. You have ${p.food} week${p.food === 1 ? '' : 's'} of food.`, 0, todays(G, FOOD.tims), () => { p.food++; return 'Soup, bagel, repeat. You are fed for a week.'; }, noRoom(p, 1));
 }
 
 const LOCKED_JOBS = 'Jobs you can\'t get yet';
 function addJobBoard(G, p, add) {
-  Object.entries(JOBS).filter(([id]) => id !== 'gig').forEach(([id, job]) => {
+  listFor(G, JOBS).filter(([id]) => id !== 'gig').forEach(([id, job]) => {
     const left = seatsLeft(G, id);
     const why = jobBlock(G, p, id);
-    const clothes = dressBlock(p, id) ? ` You must buy ${dressName(job.dress)} before you can work.` : '';
-    const note = `At ${LOCATIONS[job.loc].name}. ${left} of ${job.seats} open.${job.remote ? ' Remote with a laptop.' : ''}${job.tiring ? ' Tiring.' : ''}${why ? '' : clothes}`;
+    const clothes = dressBlock(p, id) ? ` You also need ${dressName(job.dress)}.` : '';
+    const note = `At ${LOCATIONS[job.loc].name}. ${job.status} Career. ${left} of ${job.seats} open.${job.remote ? ' Remote with a laptop.' : ''}${job.tiring ? ' Tiring.' : ''}${clothes}`;
     add(`apply:${id}`, why ? LOCKED_JOBS : 'Jobs you can get today', job.name, note, 1, 0, () => {
       takeJob(G, p, id);
       return `Hired: ${job.name.toLowerCase()}! ${dressBlock(p, id) ? `Now buy ${dressName(job.dress)}.` : `Work at ${LOCATIONS[job.loc].name}.`}`;
     }, why, `${cash$(wageFor(G, p, id))}/h`);
   });
-  add('network', 'Career', 'Networking night', `+2 Career, for good (${p.network} of ${RULES.maxNetwork}). Costs 1 Wellbeing and some self-respect.`, 4, 20, () => {
-    p.network = Math.min(RULES.maxNetwork, p.network + 2); p.wb = clamp(p.wb - 1, 0, 100); p.did.network = 1;
+  add('network', 'Career', 'Networking night', `+2 Career, for good (${p.network} of ${maxNetwork(p)}). Costs 1 Wellbeing and some self-respect.`, 4, todays(G, 20), () => {
+    p.network = Math.min(maxNetwork(p), p.network + 2); p.wb = clamp(p.wb - 1, 0, 100); p.did.network = 1;
     return '+2 Career. You now own nine business cards.';
-  }, p.network >= RULES.maxNetwork ? 'You have met everyone' : p.did.network ? 'Once a week is plenty' : '');
+  }, p.network >= maxNetwork(p) ? 'You have met everyone' : p.did.network ? 'Once a week is plenty' : '');
 }
 
 function foodPrice(G, p, base) {
-  return Math.round(base * (isActive(G, 'groceries') ? 1.4 : 1) * (perk(p) === 'groceries' ? PERKS.walmartPrice : 1));
+  return Math.round(base * G.economy.level * (isActive(G, 'groceries') ? 1.4 : 1) * (perk(p) === 'groceries' ? PERKS.walmartPrice : 1));
 }
 
-function addShop(G, p, add) {
-  const buy = weeks => () => { p.food += weeks; return `${p.food} week${p.food > 1 ? 's' : ''} of food at home`; };
-  add('food', 'Groceries and basics', 'Groceries for a week', `You have ${p.food} week${p.food === 1 ? '' : 's'} of food.`, 1, foodPrice(G, p, FOOD.price), buy(1), p.food >= foodRoom(p) ? (p.items.fridge ? 'Your fridge is full' : 'No fridge, so you can only keep one week') : '');
-  add('bulk', 'Groceries and basics', `Bulk shop: ${FOOD.bulkWeeks} weeks`, 'Cheaper per week. The mayonnaise needs its own seat.', 1, foodPrice(G, p, FOOD.bulkPrice), buy(FOOD.bulkWeeks), p.food + FOOD.bulkWeeks > foodRoom(p) ? (p.items.fridge ? 'Not enough room in your fridge' : 'You need a fridge first') : '');
-  const cheap = Math.round(CHEAP_CLOTHES.price * (perk(p) === 'groceries' ? PERKS.walmartPrice : 1));
-  add('cheapclothes', 'Groceries and basics', 'Bargain-bin casual clothes', `Lasts only ${CHEAP_CLOTHES.weeks} weeks. The seams are more of a suggestion.`, 0, cheap, () => { p.clothes.casual = CHEAP_CLOTHES.weeks; return 'It fits, if you don\'t raise your arms.'; }, p.clothes.casual >= CHEAP_CLOTHES.weeks ? 'Yours are still better than these' : '');
-  Object.entries(ITEMS).forEach(([id, item]) => {
-    add(`item:${id}`, 'Appliances and gear', item.name, item.blurb, 0, Math.round(item.price * (perk(p) === 'groceries' ? PERKS.walmartPrice : 1)), () => { p.items[id] = true; return `You own: ${item.name.toLowerCase()}`; }, p.items[id] ? 'You have one' : item.needs && !p.items[item.needs] ? `You need a ${ITEMS[item.needs].name.toLowerCase()} first` : '');
+const noRoom = (p, weeks) => (p.food + weeks <= foodRoom(p) ? '' : p.items.fridge ? (p.food >= foodRoom(p) ? 'Your fridge is full' : 'Not enough room in your fridge') : weeks > 1 ? 'You need a fridge first' : 'You already have this week\'s food. No fridge, no stockpiling');
+const tradeIn = (G, p) => (p.ride ? todays(G, RIDES[p.ride].price * TRADE_IN) : 0);
+const itemsFrom = shop => Object.keys(ITEMS).filter(id => ITEMS[id].shop === shop).map(id => `item:${id}`);
+const SHOPS = {
+  walmart: { goods: ['food', 'bulk', 'cheapclothes', ...itemsFrom('walmart')], group: key => (key.startsWith('item') ? 'For your home' : 'Groceries and basics') },
+  tech:    { goods: itemsFrom('tech'), group: () => 'Appliances and tech' },
+  rides:   { goods: Object.keys(RIDES).map(id => `ride:${id}`), group: () => 'Get around faster' },
+};
+
+const goodsAt = (G, shop) => SHOPS[shop].goods.filter(key => { const [kind, id] = key.split(':'); return kind !== 'item' || inGame(G, ITEMS[id]); });
+
+// Everything a shop can sell: { name, note, price, hours, block, buy }. Used by the shops and by the Whoopsie Outlet.
+function product(G, p, key) {
+  const [kind, id] = key.split(':');
+  const atWalmart = price => todays(G, price * (perk(p) === 'groceries' ? PERKS.walmartPrice : 1));
+  const eat = weeks => () => { p.food += weeks; return `${p.food} week${p.food > 1 ? 's' : ''} of food at home`; };
+  if (kind === 'food') return { name: 'Groceries for a week', note: `You have ${p.food} week${p.food === 1 ? '' : 's'} of food.`, price: foodPrice(G, p, FOOD.price), hours: 1, block: noRoom(p, 1), buy: eat(1) };
+  if (kind === 'bulk') return { name: `Bulk shop: ${FOOD.bulkWeeks} weeks`, note: 'Cheaper per week. The mayonnaise needs its own seat.', price: foodPrice(G, p, FOOD.bulkPrice), hours: 1, block: noRoom(p, FOOD.bulkWeeks), buy: eat(FOOD.bulkWeeks) };
+  if (kind === 'cheapclothes') return { name: 'Bargain-bin casual clothes', note: `Lasts only ${CHEAP_CLOTHES.weeks} weeks. The seams are more of a suggestion.`, price: atWalmart(CHEAP_CLOTHES.price), hours: 0, block: p.clothes.casual >= CHEAP_CLOTHES.weeks ? 'Yours are still better than these' : '', buy: () => { p.clothes.casual = CHEAP_CLOTHES.weeks; return 'It fits, if you don\'t raise your arms.'; } };
+  if (kind === 'ride') {
+    const r = RIDES[id], back = tradeIn(G, p);
+    const worse = p.ride && RIDES[p.ride].price > r.price;
+    return { name: r.name, note: `${r.blurb}${back && !worse && p.ride !== id ? ` The price includes ${cash$(back)} off for your ${RIDES[p.ride].name.toLowerCase()}.` : ''}`, price: todays(G, r.price), back, hours: 0, block: p.ride === id ? 'You ride one already' : worse ? 'Yours is already better' : '', buy: () => { p.ride = id; return `You own: ${r.name.toLowerCase()}. Vroom, legally.`; } };
+  }
+  const item = ITEMS[id];
+  return { name: item.name, note: item.blurb, price: item.shop === 'walmart' ? atWalmart(item.price) : todays(G, item.price * (perk(p) === 'groceries' ? PERKS.voltPrice : 1)), hours: 0, block: p.items[id] ? 'You have one' : item.needs && !p.items[item.needs] ? `You need a ${ITEMS[item.needs].name.toLowerCase()} first` : '', buy: () => { p.items[id] = true; return `You own: ${item.name.toLowerCase()}`; } };
+}
+// The price already takes off what you get for trading in your old ride.
+const addProduct = (p, add, group, id, x) => add(id, group, x.name, x.note, x.hours, x.price - (x.block ? 0 : x.back || 0), x.buy, x.block, x.gain);
+
+function addTickets(G, p, add) {
+  const mine = ticketsOf(G, p);
+  add('ticket', 'Groceries and basics', 'Lottery ticket', `The jackpot is ${cash$(G.lottery.pot)}, drawn at the end of the week.${mine ? ` You have ${mine} ticket${mine === 1 ? '' : 's'}.` : ''}`, 0, todays(G, LOTTERY.price), () => { sellTickets(G, p, 1); return 'You already know what you will buy first.'; }, mine >= LOTTERY.most ? `${LOTTERY.most} a week is plenty` : '');
+}
+
+// Things nobody needs, at prices nobody should pay.
+function addTreasures(G, p, add) {
+  Object.entries(TREASURES).filter(([, t]) => t.shop === p.loc).forEach(([id, t]) => add(`treasure:${id}`, p.loc === 'shack' ? 'On the dusty shelf' : 'Behind the counter, under a cloth', t.name, t.blurb, 0, t.price, () => {
+    p.items[id] = true;
+    if (id === 'donut') p.food = Math.max(1, p.food);
+    note(G, p, 'treasure', 1, t.name);
+    return `You own: ${t.name}. What have you done?`;
+  }, p.items[id] ? 'You have it. There is only one of you' : ''));
+}
+
+// This week's random discounts, shared by all players.
+function drawDeals(G) {
+  const all = Object.keys(SHOPS).flatMap(shop => goodsAt(G, shop)).filter(key => key !== 'bulk');
+  const count = Math.floor(between(DEALS.count[0], DEALS.count[1] + 1));
+  G.deals = shuffle(all).slice(0, count).map(key => ({ key, off: Math.round(between(...DEALS.off) * 100) / 100 }));
+}
+const dealName = d => { const [kind, id] = d.key.split(':'); return kind === 'item' ? ITEMS[id].name : kind === 'ride' ? RIDES[id].name : kind === 'food' ? 'Groceries for a week' : 'Bargain-bin casual clothes'; };
+
+function addDeals(G, p, add) {
+  G.deals.forEach(d => {
+    const x = product(G, p, d.key);
+    const buy = () => { G.deals = G.deals.filter(other => other !== d); return x.buy(); };
+    addProduct(p, add, 'This week only, one of each', `deal:${d.key}`, { ...x, price: Math.round(x.price * (1 - d.off)), hours: 0, buy, gain: `${Math.round(d.off * 100)}% off` });
   });
 }
 
-function addClothes(p, add) {
+function addClothes(G, p, add) {
   OUTFITS.forEach(id => {
     const c = CLOTHES[id];
     const left = weeksLeft(p, id);
     const life = c.weeks * (p.items.washer ? 2 : 1);
-    add(`wear:${id}`, 'Clothes', c.name, `${c.blurb} Lasts ${life} weeks${left ? `, yours has ${left} left` : ''}.`, 0, c.price, () => { p.clothes[id] = c.weeks; return `New ${c.name.toLowerCase()}. You look employable.`; }, left > life / 2 ? 'Yours are still fine' : '');
+    add(`wear:${id}`, 'Clothes', c.name, `${c.blurb} Lasts ${life} weeks${left ? `, yours has ${left} left` : ''}.`, 0, todays(G, c.price), () => { p.clothes[id] = c.weeks; return `New ${c.name.toLowerCase()}. You look employable.`; }, left > life / 2 ? 'Yours are still fine' : '');
   });
 }
 
@@ -603,8 +754,8 @@ function addCasino(G, p, add) {
     G.casino = { game: 'roulette', n, won: wins(n) };
     return settle(p, bet, wins(n) ? bet * pays : 0, `It lands on ${n}, ${n ? (isRed(n) ? 'red' : 'black') : 'green'}.`);
   });
-  spin('roulette:red', 'Roulette: bet on red', 'Pays double, a little under half the time.', roulette.red, isRed, 2);
-  spin('roulette:number', `Roulette: bet on number ${roulette.lucky}`, 'Pays 36 times your bet, 1 time in 37.', roulette.number, n => n === roulette.lucky, 36);
+  spin('roulette:red', 'Roulette: bet on red', 'Red pays double.', roulette.red, isRed, 2);
+  spin('roulette:number', `Roulette: bet on number ${roulette.lucky}`, 'If it lands there, you get 36 times your bet.', roulette.number, n => n === roulette.lucky, 36);
   cards.forEach(bet => add(`cards:${bet}`, 'Games', `Blackjack: ${cash$(bet)} hand`, 'Get closer to 21 than the dealer without going over.', 1, bet, () => {
     G.casino = { game: 'cards', bet, me: [drawCard(), drawCard()], dealer: [drawCard()], live: true, won: false };
     return handValue(G.casino.me) === 21 ? endHand(G, p) : `You have ${handValue(G.casino.me)}. Hit or stand?`;
@@ -637,33 +788,50 @@ function endHand(G, p) {
   return settle(p, c.bet, c.won ? c.bet * 2 : me === dealer ? c.bet : 0, text);
 }
 
+// ---------- Looty Alley ----------
+const ALLEY_GROUP = 'Looty Alley';
+const crimeOdds = (p, style) => (p.items.raccoon ? 1 : 0) || Math.max(0.1, ALLEY.odds[style] - ALLEY.heat * (p.did.crime || 0));
+const crimePay = (G, p, level, style) => Math.round(ALLEY.levels[level][style][1] * G.economy.level * ALLEY.times[p.wager] / 5) * 5;
+
+// In the last round there is no next week to take hours from, so you can only risk hours you have.
+const lastRound = G => G.week >= LENGTHS[G.length].weeks || G.players.some(p => p.finished);
+const wagerBlock = (G, p) => (lastRound(G) && ALLEY.wagers[p.wager] > p.hours - ALLEY.hours ? `This may be the last week, so you need ${ALLEY.hours + ALLEY.wagers[p.wager]} h left to risk that much` : '');
+
+function addAlley(G, p, add) {
+  ALLEY.wagers.forEach((hours, i) => add(`wager:${i}`, ALLEY_GROUP, `${hours} h`, '', 0, 0, () => { p.wager = i; return `You are risking ${hours} hours per job.`; }, p.wager === i ? 'Picked' : ''));
+  ALLEY.levels.filter(level => inGame(G, level)).forEach((level, i) => {
+    add(`gear:${i}`, ALLEY_GROUP, level.gear, level.blurb, 0, todays(G, level.price), () => { p.gear = i + 1; return `You own: ${level.gear.toLowerCase()}. New jobs unlocked.`; }, p.gear > i ? 'You have it' : p.gear < i ? `Get the ${ALLEY.levels[i - 1].gear.toLowerCase()} first` : '');
+    ['careful', 'risky'].forEach(style => add(`crime:${i}:${style}`, ALLEY_GROUP, level[style][0], '', ALLEY.hours, 0, () => commitCrime(G, p, i, style), p.gear > i ? wagerBlock(G, p) : `Needs: ${level.gear.toLowerCase()}`, `+${cash$(crimePay(G, p, i, style))}`));
+  });
+}
+
+// Win: the pay. Caught: the wagered hours are gone, and whatever is missing comes off next week.
+function commitCrime(G, p, i, style) {
+  const pay = crimePay(G, p, i, style), safe = rand() < crimeOdds(p, style);
+  p.did.crime = (p.did.crime || 0) + 1;
+  p.did.caught = !safe;
+  if (safe) { p.cash += pay; p.stats.crime += pay; return `You got away with it! +${cash$(pay)}`; }
+  const wager = ALLEY.wagers[p.wager];
+  const now = Math.min(p.hours - ALLEY.hours, wager);
+  p.hours -= now;
+  p.owed = wager - now;
+  p.wb = clamp(p.wb - ALLEY.caughtWb, 0, 100);
+  return `Caught! ${wager} hours of community service${p.owed ? `, ${p.owed} of them next week` : ''}.`;
+}
+
 function addBank(G, p, add) {
-  const trade = (kind, name) => {
-    const price = G[kind];
-    const held = p[kind] * price;
-    const buy = amount => () => { p[kind] += amount / price; if (kind === 'crypto') note(G.cryptoBuyers, p.id); return `Bought ${cash$(amount)} of ${name.toLowerCase()}`; };
-    const sell = part => () => { const got = Math.round(held * part); p.cash += got; p[kind] = part === 1 ? 0 : p[kind] * (1 - part); if (kind === 'crypto') note(G.cryptoSellers, p.id); return `Sold for ${cash$(got)}`; };
-    const all = Math.max(0, Math.floor(p.cash) - RULES.keepBack);
-    const info = kind === 'index' ? 'Slow and boring. Grows about 2% a week, unless it doesn\'t.' : 'Swings wildly. Jumps 8% if two or more players buy in the same week.';
-    add(`buy:${kind}`, name, 'Buy $200', `${info} You hold ${cash$(held)}.`, 0, 200, buy(200));
-    add(`buyall:${kind}`, name, `Buy ${cash$(all)}`, `Everything except ${cash$(RULES.keepBack)} for rent and food.`, 0, all, buy(all), all < 50 ? 'Not enough cash' : '');
-    if (held >= 1) {
-      add(`half:${kind}`, name, 'Sell half', `About ${cash$(held / 2)}.`, 0, 0, sell(0.5));
-      add(`sell:${kind}`, name, 'Sell everything', `About ${cash$(held)}.`, 0, 0, sell(1));
-    }
-  };
+  addStocks(G, p, add);
   if (p.debt > 0) {
     const pay = Math.min(p.debt, Math.floor(p.cash));
     add('paydebt', 'Credit card', `Pay ${cash$(pay)} off your card`, `You owe ${cash$(p.debt)} at ${(interestRate(G, p) * 100).toFixed(1)}% a week.`, 0, pay, () => { p.debt = Math.max(0, p.debt - pay); return p.debt ? `Still owe ${cash$(p.debt)}` : 'Debt free! Briefly.'; }, pay < 1 ? 'Not enough cash' : '');
   }
   if (p.debt > RULES.borrowLimit && !p.frozen) {
-    add('proposal', 'Credit card', 'File a consumer proposal', 'Freezes your card at 0% for good, but adds $500 to your Money target and ends cash advances.', 2, 0, () => { p.frozen = true; p.extraMoney += 500; return 'The interest stops. So does the bank\'s smile.'; });
+    const extra = Math.max(500, Math.round(p.debt * 0.3 / 100) * 100);
+    add('proposal', 'Credit card', 'File a consumer proposal', `Freezes your card at 0% for good, but adds ${cash$(extra)} to your Money target, ends cash advances and costs you any fancy card.`, 2, 0, () => { p.frozen = true; p.tiers.card = 0; p.extraMoney += extra; return 'The interest stops. So does the bank\'s smile.'; });
   }
-  add('borrow', 'Credit card', 'Borrow $300 on your card', `Interest is ${(interestRate(G, p) * 100).toFixed(1)}% a week. Limit ${cash$(RULES.borrowLimit)}.`, 0, 0, () => { p.debt += 300; p.cash += 300; return '+$300. It felt too easy.'; }, p.frozen ? 'Your card is frozen' : p.debt + 300 > RULES.borrowLimit ? 'You hit your limit' : '');
-  trade('index', 'Index fund');
-  trade('crypto', 'Crypto');
+  const loan = loanSize(p), limit = cardLimit(p);
+  add('borrow', 'Credit card', `Borrow ${cash$(loan)} on your card`, `Interest is ${(interestRate(G, p) * 100).toFixed(1)}% a week. Limit ${cash$(limit)}${p.tiers.card ? ` with your ${tierOf(p, 'card').name}` : ''}.`, 0, 0, () => { p.debt += loan; p.cash += loan; return `+${cash$(loan)}. It felt too easy.`; }, p.frozen ? 'Your card is frozen' : p.debt + loan > limit ? 'You hit your limit' : '');
 }
-const note = (list, id) => { if (!list.includes(id)) list.push(id); };
 
 // ---------- the tip shown on the map ----------
 // One suggestion at a time, most urgent first. loc is the place to go, or null.
@@ -672,147 +840,30 @@ function nextTip(G, p) {
   const short = g => s.now[g] < s.target[g];
   const job = JOBS[p.job];
   const studying = Object.keys(PATHS).find(id => enrolled(p, id));
-  const better = Object.keys(JOBS).filter(id => !jobBlock(G, p, id) && JOBS[id].wage > job.wage + 2 && canDress(p, id)).sort((a, b) => JOBS[b].wage - JOBS[a].wage)[0];
-  const course = Object.keys(PATHS).find(id => !eduDone(p, id) && p.edu[id]) || 'certificate';
-  if (s.done) {
+  const better = listFor(G, JOBS).map(([id]) => id).filter(id => !jobBlock(G, p, id) && JOBS[id].wage > job.wage + 2 && canDress(G, p, id)
+    && (JOBS[id].status >= job.status || careerPoints(p) - job.status + JOBS[id].status >= s.target.career)).sort((a, b) => JOBS[b].wage - JOBS[a].wage)[0];
+  const open = listFor(G, PATHS).map(([id]) => id).filter(id => !eduDone(p, id) && !enrolBlock(p, id));
+  const course = open.find(id => p.edu[id]) || open.find(id => id === 'certificate') || open[0];
+  if (s.done && G.length !== 'unlimited') {
     const safe = s.now.money - weeklyBill(G, p) >= s.target.money && s.now.wellbeing + weekWellbeing(p) >= s.target.wellbeing;
     return { loc: null, text: safe ? 'You are at all four goals, with enough to spare. End the week to finish!' : 'You are at all four goals, but this week\'s bills and stress would drop you below. Get a little more first.' };
   }
   if (p.hours < 4) return { loc: null, text: 'Almost out of time. End the week when you are ready.' };
-  if (!p.food && p.cash >= foodPrice(G, p, FOOD.price)) return { loc: 'walmart', text: 'You have no food for this week. Buy groceries, or delivery will cost you more.' };
-  if (dressBlock(p, p.job)) return { loc: 'clothes', text: `You can't work until you own ${dressName(job.dress)}.` };
-  if (p.wb < 40) return { loc: 'rec', text: 'Your Wellbeing is low, so you lose hours next week. Do something nice.' };
-  if (better) return { loc: 'jobs', text: `You can get a better job today: ${JOBS[better].name.toLowerCase()}, ${cash$(wageFor(G, p, better))} an hour.` };
-  if (short('education') && !studying && !enrolBlock(p, course)) return { loc: 'campus', text: 'Start a course. Courses fill your Education goal and unlock better jobs.' };
-  if (studying && p.studies < 2) return { loc: PATHS[studying].loc, text: `Study your ${PATHS[studying].name.toLowerCase()} to finish it sooner.` };
-  if (p.shifts < 4) return { loc: p.job === 'gig' ? 'home' : job.loc, text: p.job === 'gig' ? 'Earn some money: drive for Uber from Home.' : `Earn some money: work a shift as ${job.name.toLowerCase()}.` };
-  if (p.cash > 1500) return { loc: 'bank', text: 'You have spare cash. Investing it can grow your Money goal.' };
+  if (!p.food && p.cash >= foodPrice(G, p, FOOD.price)) return { loc: 'walmart', text: `You have no food for this week. Buy groceries at ${LOCATIONS.walmart.name} or meals at ${LOCATIONS.tims.name}, or delivery will cost you more.` };
+  if (dressBlock(p, p.job)) {
+    const cheap = job.dress === 1, price = todays(G, cheap ? CHEAP_CLOTHES.price : CLOTHES[OUTFITS[job.dress - 1]].price);
+    return p.cash >= price ? { loc: cheap && p.cash < todays(G, CLOTHES.casual.price) ? 'walmart' : 'clothes', text: `You can't work your job until you own ${dressName(job.dress)}.` }
+      : { loc: 'home', text: `Your job needs ${dressName(job.dress)}, which costs ${cash$(price)}. Drive for Uber from home until you can pay.` };
+  }
+  if (p.wb < RULES.tired[1][0] + 5) return p.cash < todays(G, FUN.swim.cost) ? { loc: 'home', text: 'Your Wellbeing is low, so you may lose hours next week. Resting at home is free.' } : { loc: 'rec', text: 'Your Wellbeing is low, so you may lose hours next week. Do something nice.' };
+  if (better) return { loc: 'jobs', text: `You can get a better job today: ${JOBS[better].name.toLowerCase()}, ${cash$(wageFor(G, p, better))} an hour.${dressBlock(p, better) ? ` You will need ${dressName(JOBS[better].dress)} first.` : ''}` };
+  if (short('education') && !studying && course && p.cash >= tuition(G, p, course)) return { loc: 'campus', text: 'Start a course. Courses fill your Education goal and unlock better jobs.' };
+  if (studying && p.studies < 2) return { loc: PATHS[studying].loc, text: `Keep up your studies: ${PATHS[studying].name}.` };
+  if (!p.ride && p.cash > todays(G, RIDES.bike.price) + 500) return { loc: 'rides', text: 'Long trips eat your week. A bike or e-bike makes them shorter.' };
+  if (!p.items.safe && p.cash > 1200) return { loc: 'tech', text: `That is a lot of cash to leave lying around. A safe from ${LOCATIONS.tech.name} stops robbers.` };
+  if (p.shifts < 4) return { loc: p.job === 'gig' ? 'home' : job.loc, text: p.job === 'gig' ? 'Earn some money: drive for Uber from home.' : `Earn some money: work a shift as ${job.name.toLowerCase()}.` };
+  if (p.cash > 1500) return { loc: 'bank', text: 'You have spare cash. Investing it can grow your Money goal. The index fund is the calm choice.' };
   if (short('wellbeing')) return { loc: 'rec', text: 'Good week. Spend the rest of it on your Wellbeing.' };
   return { loc: null, text: 'Good week. Do whatever you like, then end it.' };
 }
 
-// ---------- AI players ----------
-// Each AI follows one career plan. aiStep does one thing at a time so the screen can show it.
-
-const PLANS = {
-  trades:  { jobs: ['apprentice', 'electrician'], paths: ['trades'] },
-  nurse:   { jobs: ['nurse'], paths: ['college', 'certificate'] },
-  rn:      { jobs: ['rn'], paths: ['university'] },
-  tech:    { jobs: ['developer', 'itmanager'], paths: ['university', 'management'] },
-  retail:  { jobs: ['retail', 'supervisor', 'manager'], paths: ['management', 'certificate'] },
-  office:  { jobs: ['teller', 'admin', 'bookkeeper'], paths: ['certificate'] },
-  fashion: { jobs: ['sales', 'stylist', 'buyer'], paths: ['management'] },
-  casino:  { jobs: ['dealer', 'pitboss'], paths: ['ticket', 'management'] },
-  fitness: { jobs: ['lifeguard', 'trainer', 'director'], paths: ['ticket', 'management'] },
-  finance: { jobs: ['teller', 'advisor'], paths: ['university'] },
-  teacher: { jobs: ['teacher'], paths: ['university'] },
-};
-
-function choosePlan(G, p) {
-  const taken = G.players.map(q => q.plan).filter(Boolean);
-  const target = targetsFor(p.goals);
-  const reach = id => {
-    const top = PLANS[id].jobs[PLANS[id].jobs.length - 1];
-    return JOBS[top].status + RULES.maxExperience + RULES.maxNetwork >= target.career;
-  };
-  const eduGap = id => Math.abs(target.education - PLANS[id].paths.reduce((s, x) => s + PATHS[x].points, 0));
-  const good = Object.keys(PLANS).filter(id => reach(id) && !taken.includes(id));
-  const ranked = (good.length ? good : ['rn']).map(id => ({ id, gap: eduGap(id) + between(0, 30) }));
-  p.plan = ranked.sort((a, b) => a.gap - b.gap)[0].id;
-}
-
-// The next thing this AI wants: { loc, id }. Returns null when the week is over.
-function aiWant(G, p) {
-  const s = goalStatus(G, p);
-  const short = g => s.now[g] < s.target[g];
-  const othersDone = !short('money') && !short('career') && !short('education');
-  const drain = RULES.weeklyDrain - HOMES[p.home].wb - (perk(p) === 'calm' ? PERKS.calmWb : 0) + (p.food ? 0 : 4);
-  const wbGoal = othersDone ? s.target.wellbeing + 1 : Math.min(s.target.wellbeing, 52);
-  const wants = [];
-
-  if (p.food === 0) wants.push(['walmart', p.cash >= foodPrice(G, p, FOOD.bulkPrice) + 150 ? 'bulk' : 'food']);
-  if (dressBlock(p, p.job)) wants.push(...aiClothes(p, JOBS[p.job].dress));
-  const job = aiJob(G, p);
-  if (job) wants.push(['jobs', `apply:${job}`]);
-  if (!p.items.fridge && p.cash > 650 && G.week < 14) wants.push(['walmart', 'item:fridge']);
-  if (p.debt > 0 && p.cash > 450) wants.push(['bank', 'paydebt']);
-  if (p.cash > 900 && !p.items.coffee && G.week < 12) wants.push(['walmart', 'item:coffee']);
-  if (perk(p) === 'hustle' && p.cash > 900 && G.week % 3 === 0 && !p.did.casino) wants.push(['casino', 'roulette:red']);
-  if (p.cash > 1300 && !p.items.ebike && G.week < 10 && perk(p) !== 'travel') wants.push(['walmart', 'item:ebike']);
-  if (p.cash > 2500) wants.push(['bank', perk(p) === 'hustle' && rand() < 0.4 ? 'buyall:crypto' : 'buyall:index']);
-  if (p.wb - drain < wbGoal) wants.push(...aiFun(G, p));
-  const course = short('education') || needsPath(p) ? aiCourse(G, p) : null;
-  if (course && p.studies < (p.cash < 250 ? 2 : 4)) wants.push(course);
-  if (short('career') && p.network < RULES.maxNetwork && !p.did.network && s.pct.career > 0.6) wants.push(['jobs', 'network']);
-  const work = p.job === 'gig' ? ['home', 'work:gig'] : [JOBS[p.job].remote && p.items.laptop ? 'home' : JOBS[p.job].loc, `work:${p.job}`];
-  if (p.raiseHours >= 60 && p.raise < 6 && p.loc === JOBS[p.job].loc) wants.push([p.loc, 'raise']);
-  if (perk(p) === 'hustle' && p.hustle < 5) wants.push(['home', 'hustle']);
-  if (p.shifts < 5) wants.push(work);
-  if (course && p.studies < 5) wants.push(course);
-  if (p.wb - drain < s.target.wellbeing + 1) wants.push(...aiFun(G, p));
-  if ((p.wb > 60 && p.shifts < 6) || (perk(p) === 'overtime' && p.wb > 40 && p.shifts < 7)) wants.push(work);
-  wants.push(['home', 'work:gig']);
-  return wants;
-}
-
-const aiClothes = (p, level) => (level === 1 && p.cash < 250 ? [['walmart', 'cheapclothes']] : [['clothes', `wear:${OUTFITS[level - 1]}`]]);
-const canDress = (p, jobId) => !dressBlock(p, jobId) || p.cash >= CLOTHES[OUTFITS[JOBS[jobId].dress - 1]].price + 60;
-
-const needsPath = p => PLANS[p.plan].paths.some(id => !eduDone(p, id) && PLANS[p.plan].jobs.some(j => (JOBS[j].needs || []).includes(id) || JOBS[j].enrolled === id));
-
-function aiFun(G, p) {
-  return Object.keys(FUN).filter(id => funGain(p, id) > 3 && (FUN[id].cost < 100 || p.cash > 700))
-    .map(id => ({ id, value: funGain(p, id) / (FUN[id].hours + travelHours(G, p, FUN[id].loc)) }))
-    .sort((a, b) => b.value - a.value).map(x => [FUN[x.id].loc, `fun:${x.id}`]);
-}
-
-function aiJob(G, p) {
-  const plan = PLANS[p.plan];
-  const mine = plan.jobs.indexOf(p.job);
-  const planned = [...plan.jobs].reverse().find(id => jobBlock(G, p, id) === '' && canDress(p, id));
-  if (planned && plan.jobs.indexOf(planned) > mine) return planned;
-  if (mine >= 0) return null;
-  const best = Object.keys(JOBS).filter(id => id !== 'gig' && jobBlock(G, p, id) === '' && canDress(p, id)).sort((a, b) => JOBS[b].wage - JOBS[a].wage)[0];
-  return best && JOBS[best].wage > JOBS[p.job].wage + 1 ? best : null;
-}
-
-function aiCourse(G, p) {
-  const gap = targetsFor(p.goals).education - eduPoints(p);
-  const extra = Object.keys(PATHS).filter(id => !PLANS[p.plan].paths.includes(id) && id !== 'trades' && !eduDone(p, id));
-  const size = id => PATHS[id].hours * PATHS[id].stages;
-  const enough = extra.filter(id => PATHS[id].points >= gap).sort((a, b) => size(a) - size(b));
-  const started = extra.filter(id => p.edu[id]);
-  const id = [...PLANS[p.plan].paths, ...started, ...enough, ...extra].find(x => !eduDone(p, x));
-  if (!id || enrolBlock(p, id)) return null; // apprentices have to go and work first
-  if (enrolled(p, id)) return [PATHS[id].loc, `study:${id}`];
-  if (p.cash >= tuition(G, id) + 350) return [PATHS[id].loc, `enrol:${id}`];
-  return PATHS[id].loan ? [PATHS[id].loc, `loan:${id}`] : null;
-}
-
-// Does one AI step. Returns { type, text } or null when the AI is out of ideas or time.
-function aiStep(G) {
-  const p = current(G);
-  for (const [loc, id] of aiWant(G, p)) {
-    const trip = travelHours(G, p, loc);
-    const home = p.loc;
-    if (trip > p.hours) continue;
-    p.loc = loc;             // peek at what is possible there
-    p.hours -= trip;
-    const action = actionsHere(G).find(a => a.id === id);
-    p.loc = home;
-    p.hours += trip;
-    if (!action || action.block) continue;
-    if (trip) { travel(G, loc); return { type: 'travel', text: `Heads to ${LOCATIONS[loc].name}` }; }
-    if (loc === 'casino' && id.startsWith('roulette')) p.did.casino = 1;
-    return { type: 'action', text: `${action.label}. ${doAction(G, id)}` };
-  }
-  return null;
-}
-
-function aiEvent(G) {
-  const p = current(G);
-  const choices = PERSONAL.find(e => e.id === G.event.id).choices;
-  const broke = p.cash < 200;
-  const cheap = choices.findIndex(c => !c.cash || c.cash > -50);
-  chooseEvent(G, broke && cheap >= 0 ? cheap : Math.floor(rand() * choices.length));
-}

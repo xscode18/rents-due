@@ -21,20 +21,28 @@ The first time, Windows may ask about Node.js. Allow it on **private** networks 
 Close the black window. Your game is saved in the browser after every move, so choose **Continue** next time. Use the same browser, because each browser keeps its own save. There is one save, and starting a new game replaces it.
 
 ## How to play
+- Choose a **Medium** game (about 17 weeks) or a **Long** one (about 33 weeks). A Long game has much bigger goals, with twice as many jobs, courses, homes and stocks.
+- **Unlimited** has no finish line. Play until you choose Retire in the menu, and everyone gets a certificate with their stats and a life score out of 1000. The best score wins. It also hides some absurdly expensive things in odd places.
 - Each turn is one week with 60 hours. Click a place on the map to travel there, then pick what to do.
-- The yellow tip under the map suggests a good next step, and an orange arrow shows where. Turn tips off in the menu.
+- The yellow tip under the map suggests a good next step. Turn tips off in the menu.
 - As your hours run out, the town goes from day to night.
-- Better jobs need better clothes, sold at Dress Code. Clothes wear out while you wear them. If you have none that suit your job, you can't work there.
-- Without a fridge you can only keep one week of food. Walmart sells the fridge and other appliances, and what you buy appears in your home.
-- The casino has slots, roulette and blackjack. On average you lose a little.
+- Far trips take much longer than near ones. Vroom Bike Shop sells a bike, two e-bikes and a motorcycle that make them shorter. Trading up gives you half your old ride's price back.
+- Better jobs need better clothes, sold at Sew What Clothing. Clothes wear out while you wear them. If you have none that suit your job, you can't work there.
+- Eat every week: buy groceries at Wallet-Mart, or a week of meals at Tim Snortons Café that usually costs more but takes no time. Without a fridge you can only keep one week of food.
+- Watts Up Electronics sells appliances and tech, and what you buy appears in your home. Whoopsie Discounts has one to three random items from the other shops at 10 to 15% off. They change every week.
+- Rent-a-Hovel Homes is where you move to a nicer home and sign a lease, which stops your rent going up.
+- The Bank of Nope sells whole shares, from a few dollars each to thousands. Dearer ones tend to grow faster or more calmly. Prices move once a week, and some stock tips are more believable than others. Crypto has its own section there.
+- Looty Alley lets you risk hours for money. Better equipment unlocks better-paid jobs, each with a careful and a risky version. If you get caught you lose the hours you risked, and any you don't have come off next week.
+- Very rarely you get robbed at home or on the street. A safe from Watts Up Electronics protects you.
+- Lose-a-Loonie Casino has slots, roulette and blackjack. On average you lose a little.
 - Rent, food and subscriptions are charged when you end your week. Anything you can't pay goes on your credit card.
-- Keep some Wellbeing. Below 40 you lose 5 hours next week, and below 25 you lose 15.
+- Keep some Wellbeing. Below 30 you lose 5 hours next week, and below 15 you lose 15. Huff and Puff Gym has cheap workouts, quicker treats that cost more, and a spa pass that works every week on its own.
 - Whoever is furthest behind goes first each week.
-- Every third week, up to week 18, is a Weekend. Everyone picks at once: player 1 uses Q or A, player 2 R or F, player 3 U or J, player 4 P or L.
-- The first to reach all four targets wins, after everyone finishes that week. If nobody has by week 24, the closest player wins.
+- Every third week, up to week 18 in a Medium game, is a Weekend. Everyone picks at once: player 1 uses Q or A, player 2 R or F, player 3 U or J, player 4 P or L.
+- The first to reach all four targets wins, after everyone finishes that week. If nobody has by week 24 (52 in a Long game), the closest player wins.
 
 ## Change prices, jobs and events
-Edit `data.js`, save it, then refresh the browser. Everything is there: rent, wages, courses, food, clothes, appliances, casino bets, characters and all 30 events. Notes in the file explain each field.
+Edit `data.js`, save it, then refresh the browser. Everything is there: rent, wages, courses, food, clothes, appliances, rides, stocks, alley jobs, robbery odds, casino bets, characters and all 30 events. Notes in the file explain each field.
 
 If you change a lot of numbers, run `node test.js` in this folder. It plays 400 AI-only games (4 sets of 100) and shows who wins and how long games last.
 
@@ -42,11 +50,19 @@ If you change a lot of numbers, run `node test.js` in this folder. It plays 400 
 | File | What it does |
 |---|---|
 | `data.js` | Prices, jobs, courses, characters, events and jokes |
-| `game.js` | The rules and the AI players |
+| `game.js` | The rules |
+| `market.js` | The stock market and its rumours, newspapers' tips, inflation and deflation |
+| `offers.js` | Pop-ups: newspapers, cards, pets, insurance, coaches, dares, the lottery, taxes and the front page |
+| `ai.js` | How the AI players think |
 | `ui.js` | Screens, clicks, keys and saving |
-| `art.js` | Drawing tools, characters and icons |
+| `art.js` | Drawing tools and icons |
+| `people.js` | Puts the people on the screen |
+| `pictures.js` | The pictures of everyone, made with an AI image generator |
 | `town.js`, `rooms.js` | The map, and the inside of each place |
 | `style.css` | Layout, colours and buttons |
 | `sound.js` | Music and sound effects |
+| `fx.js` | Coins, hearts, confetti and other small movements |
 | `server.js`, `start.bat` | Starts the game and shares it on your Wi-Fi |
 | `test.js` | Plays AI-only games to check the balance |
+
+The people behind the counters are parodies, made with an AI image generator. Nobody real said any of this, and nobody real approved it.
