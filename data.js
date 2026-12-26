@@ -11,10 +11,10 @@ const RULES = {
   goalMax: 80,
   // target = base + goal points x per. Money is net worth in dollars, the rest are out of 100.
   targets: {
-    money:     { base: 10600, per: 30 },
-    career:    { base: 39, per: 0.4 },
-    education: { base: 50, per: 0.2 },
-    wellbeing: { base: 35, per: 0.65 },
+    money:     { base: 10450, per: 33 },
+    career:    { base: 44, per: 0.3 },
+    education: { base: 52, per: 0.16 },
+    wellbeing: { base: 50, per: 0.35 },
   },
   shiftHours: 8,
   studyHours: 6,
@@ -34,47 +34,61 @@ const RULES = {
   keepBack: 500,           // the "buy everything" button leaves you this much cash
 };
 
+// x, y = where the place stands on the map. "does" is the short description under its name.
 const LOCATIONS = {
-  home:     { name: 'Home', x: 330, y: 575, lines: ['The fridge hums. It has seen things.', 'Your landlord calls this "cozy". It is a hallway with a door.', 'Home. Where the wifi is.'] },
-  jobs:     { name: 'Job Centre', x: 560, y: 370, lines: ['"Entry level. Five years of experience required."', 'The printer has been jammed since 2009.', '"Have you tried being someone\'s nephew?"'] },
-  tims:     { name: 'Tim Hortons', x: 850, y: 370, lines: ['The line is eleven people and one very complicated order.', 'Somebody is having a job interview at table four. It is not going well.', 'It smells like coffee and other people\'s mornings.'] },
-  walmart:  { name: 'Walmart', x: 650, y: 575, lines: ['You came for milk. You will leave with a kayak.', 'One checkout is open. It has always been one checkout.', 'The self-checkout suspects you of something.'] },
-  campus:   { name: 'Campus', x: 420, y: 165, lines: ['The textbook is $240 and the professor wrote it.', '"Attendance is not mandatory" is a trap.', 'Free pizza in Room 204. You are already walking.'] },
-  yard:     { name: 'Industrial Park', x: 1060, y: 575, lines: ['Hard hat on. Opinions about the last crew: ready.', 'The forklift beeps. So does your back.', 'Everyone here owns a truck and a mortgage.'] },
-  hospital: { name: 'Hospital', x: 150, y: 165, lines: ['The wait time sign just says "lol".', 'Parking costs more than the parking lot did.', 'Health care is free. The vending machine is not.'] },
-  office:   { name: 'Office Tower', x: 720, y: 165, lines: ['"Let\'s circle back" echoes through the lobby.', 'This meeting could have been an email. The email could have been nothing.', 'The plants are fake. So is the enthusiasm.'] },
-  bank:     { name: 'Bank', x: 1020, y: 165, lines: ['The pen is chained down. They trust you with a loan, though.', '"Past performance does not guarantee..." You stopped listening.', 'There is a fee for reading this.'] },
-  rec:      { name: 'Rec Centre', x: 140, y: 370, lines: ['The pool is 40% chlorine and 60% toddlers.', 'A retiree just lapped you. Twice.', 'Pickleball has won. Resistance is pointless.'] },
+  hospital: { name: 'Hospital', does: 'Therapy, flu shots', x: 140, y: 150, lines: ['The wait time sign just says "lol".', 'Parking costs more than the parking lot did.', 'Health care is free. The vending machine is not.'] },
+  jobs:     { name: 'Job Centre', does: 'Find a better job', x: 300, y: 230, lines: ['"Entry level. Five years of experience required."', 'The printer has been jammed since 2009.', '"Have you tried being someone\'s nephew?"'] },
+  campus:   { name: 'Campus', does: 'Courses for better jobs', x: 460, y: 150, lines: ['The textbook is $240 and the professor wrote it.', '"Attendance is not mandatory" is a trap.', 'Free pizza in Room 204. You are already walking.'] },
+  clothes:  { name: 'Dress Code', does: 'Clothes for work', x: 620, y: 230, lines: ['"That colour is very brave on you."', 'The fitting room mirror is not your friend.', 'Business casual means nobody knows what it means.'] },
+  office:   { name: 'Office Tower', does: 'Office jobs', x: 780, y: 150, lines: ['"Let\'s circle back" echoes through the lobby.', 'This meeting could have been an email. The email could have been nothing.', 'The plants are fake. So is the enthusiasm.'] },
+  bank:     { name: 'Bank', does: 'Invest, borrow, pay debt', x: 940, y: 230, lines: ['The pen is chained down. They trust you with a loan, though.', '"Past performance does not guarantee..." You stopped listening.', 'There is a fee for reading this.'] },
+  rec:      { name: 'Rec Centre', does: 'Raise your Wellbeing', x: 140, y: 470, lines: ['The pool is 40% chlorine and 60% toddlers.', 'A retiree just lapped you. Twice.', 'Pickleball has won. Resistance is pointless.'] },
+  home:     { name: 'Home', does: 'Rest, gig work, housing', x: 460, y: 470, lines: ['Your landlord calls this "cozy". It is a hallway with a door.', 'Home. Where the wifi is.', 'The smoke alarm chirps. It has chirped since you moved in.'] },
+  walmart:  { name: 'Walmart', does: 'Food and appliances', x: 620, y: 550, lines: ['You came for milk. You will leave with a kayak.', 'One checkout is open. It has always been one checkout.', 'The self-checkout suspects you of something.'] },
+  tims:     { name: 'Tim Hortons', does: 'Hang out with friends', x: 780, y: 470, lines: ['The line is eleven people and one very complicated order.', 'Somebody is having a job interview at table four. It is not going well.', 'It smells like coffee and other people\'s mornings.'] },
+  casino:   { name: 'Lucky Loonie Casino', does: 'Bad ideas, loudly', x: 940, y: 550, lines: ['There are no clocks. There are no windows. There is a buffet.', 'The carpet was designed to keep you awake.', '"The house always wins," says the house, winning.'] },
 };
 
 // wage = dollars per hour, status = Career points, seats = how many players can hold it at once.
 // needs: finished education paths. exp: hours already worked in any of the listed jobs.
+// dress: the clothes level you must own to work (0 anything, 1 casual, 2 smart, 3 suit).
 // ai: pay drops during the AI wave. tiring: extra Wellbeing cost per shift.
 const JOBS = {
-  gig:        { name: 'Gig driver', loc: 'home', wage: 15, status: 5, seats: 9 },
-  barista:    { name: 'Barista', loc: 'tims', wage: 18, status: 10, seats: 2, entry: true },
-  cook:       { name: 'Line cook', loc: 'tims', wage: 20, status: 12, seats: 1, entry: true, tiring: 1 },
-  retail:     { name: 'Retail associate', loc: 'walmart', wage: 18, status: 10, seats: 2, entry: true },
-  warehouse:  { name: 'Warehouse worker', loc: 'yard', wage: 22, status: 18, seats: 2, needs: ['ticket'], tiring: 1 },
-  supervisor: { name: 'Retail supervisor', loc: 'walmart', wage: 25, status: 26, seats: 2, exp: { of: ['retail', 'barista', 'cook'], hours: 80 } },
-  manager:    { name: 'Store manager', loc: 'walmart', wage: 43, status: 56, seats: 1, needs: ['management'], exp: { of: ['supervisor'], hours: 100 } },
-  admin:      { name: 'Office admin', loc: 'office', wage: 28, status: 24, seats: 2, needs: ['certificate'], remote: true, ai: true },
-  bookkeeper: { name: 'Bookkeeper', loc: 'office', wage: 42, status: 44, seats: 2, needs: ['certificate'], exp: { of: ['admin'], hours: 64 }, remote: true, ai: true },
-  apprentice: { name: 'Apprentice', loc: 'yard', wage: 18, status: 20, seats: 4, enrolled: 'trades' },
-  electrician:{ name: 'Electrician', loc: 'yard', wage: 38, status: 48, seats: 2, needs: ['trades'], tiring: 1 },
-  nurse:      { name: 'Practical nurse', loc: 'hospital', wage: 39, status: 44, seats: 2, needs: ['college'], tiring: 1 },
-  rn:         { name: 'Registered nurse', loc: 'hospital', wage: 40, status: 54, seats: 2, needs: ['university'], tiring: 1 },
-  developer:  { name: 'Software developer', loc: 'office', wage: 42, status: 54, seats: 1, needs: ['university'], remote: true, ai: true },
-  itmanager:  { name: 'IT manager', loc: 'office', wage: 48, status: 72, seats: 1, needs: ['management'], exp: { of: ['developer'], hours: 120 }, ai: true },
+  gig:        { name: 'Gig driver', loc: 'home', wage: 15, status: 5, seats: 9, dress: 0 },
+  barista:    { name: 'Barista', loc: 'tims', wage: 18, status: 10, seats: 2, dress: 1, entry: true },
+  cook:       { name: 'Line cook', loc: 'tims', wage: 20, status: 12, seats: 1, dress: 1, entry: true, tiring: 1 },
+  retail:     { name: 'Retail associate', loc: 'walmart', wage: 18, status: 10, seats: 2, dress: 1, entry: true },
+  supervisor: { name: 'Retail supervisor', loc: 'walmart', wage: 27, status: 26, seats: 2, dress: 1, exp: { of: ['retail', 'barista', 'cook'], hours: 80 } },
+  manager:    { name: 'Store manager', loc: 'walmart', wage: 45, status: 56, seats: 1, dress: 2, needs: ['management'], exp: { of: ['supervisor'], hours: 100 } },
+  sales:      { name: 'Fashion sales', loc: 'clothes', wage: 20, status: 12, seats: 2, dress: 2, entry: true },
+  stylist:    { name: 'Personal stylist', loc: 'clothes', wage: 28, status: 30, seats: 1, dress: 2, exp: { of: ['sales'], hours: 80 } },
+  buyer:      { name: 'Fashion buyer', loc: 'clothes', wage: 43, status: 58, seats: 1, dress: 3, needs: ['management'], exp: { of: ['stylist'], hours: 90 } },
+  lifeguard:  { name: 'Lifeguard', loc: 'rec', wage: 22, status: 16, seats: 2, dress: 1, needs: ['ticket'] },
+  trainer:    { name: 'Personal trainer', loc: 'rec', wage: 32, status: 32, seats: 2, dress: 1, exp: { of: ['lifeguard'], hours: 72 }, tiring: 1 },
+  director:   { name: 'Rec Centre director', loc: 'rec', wage: 45, status: 56, seats: 1, dress: 2, needs: ['management'], exp: { of: ['trainer'], hours: 90 } },
+  dealer:     { name: 'Card dealer', loc: 'casino', wage: 24, status: 18, seats: 2, dress: 2, needs: ['ticket'], tiring: 1 },
+  pitboss:    { name: 'Casino floor boss', loc: 'casino', wage: 46, status: 56, seats: 1, dress: 3, needs: ['management'], exp: { of: ['dealer'], hours: 120 } },
+  apprentice: { name: 'Apprentice electrician', loc: 'casino', wage: 18, status: 20, seats: 4, dress: 1, enrolled: 'trades' },
+  electrician:{ name: 'Electrician', loc: 'casino', wage: 39, status: 48, seats: 2, dress: 1, needs: ['trades'], tiring: 1 },
+  porter:     { name: 'Hospital porter', loc: 'hospital', wage: 20, status: 12, seats: 2, dress: 1, entry: true, tiring: 1 },
+  nurse:      { name: 'Practical nurse', loc: 'hospital', wage: 42, status: 44, seats: 2, dress: 1, needs: ['college'], tiring: 1 },
+  rn:         { name: 'Registered nurse', loc: 'hospital', wage: 42, status: 54, seats: 2, dress: 1, needs: ['university'], tiring: 1 },
+  teller:     { name: 'Bank teller', loc: 'bank', wage: 27, status: 24, seats: 2, dress: 2, needs: ['certificate'], ai: true },
+  advisor:    { name: 'Financial advisor', loc: 'bank', wage: 40, status: 56, seats: 1, dress: 3, needs: ['university'] },
+  admin:      { name: 'Office admin', loc: 'office', wage: 30, status: 24, seats: 2, dress: 2, needs: ['certificate'], remote: true, ai: true },
+  bookkeeper: { name: 'Bookkeeper', loc: 'office', wage: 45, status: 44, seats: 2, dress: 2, needs: ['certificate'], exp: { of: ['admin', 'teller'], hours: 64 }, remote: true, ai: true },
+  developer:  { name: 'Software developer', loc: 'office', wage: 47, status: 54, seats: 1, dress: 1, needs: ['university'], remote: true, ai: true },
+  itmanager:  { name: 'IT manager', loc: 'office', wage: 53, status: 72, seats: 1, dress: 3, needs: ['management'], exp: { of: ['developer'], hours: 120 }, ai: true },
+  teacher:    { name: 'Teacher', loc: 'campus', wage: 40, status: 56, seats: 2, dress: 2, needs: ['university'] },
 };
 const APPRENTICE_RAISE = { wage: 4, status: 6 }; // per finished trades level
 
 // Each path has stages. Pay for a stage, study its hours, then pay for the next one.
 const PATHS = {
-  ticket:      { name: 'Short ticket', blurb: 'Forklift and first aid. One afternoon of slides.', loc: 'yard', stages: 1, cost: 100, hours: 12, points: 6 },
+  ticket:      { name: 'Weekend licence', blurb: 'First aid and card dealing. One very odd weekend.', loc: 'campus', stages: 1, cost: 100, hours: 12, points: 6 },
   certificate: { name: 'Online certificate', blurb: 'Watch at 1.5x. Protects your pay when AI comes for office jobs.', loc: 'campus', online: true, stages: 1, cost: 400, hours: 42, points: 14 },
   college:     { name: 'College diploma', blurb: 'Practical, affordable, extremely fluorescent lighting.', loc: 'campus', stages: 2, cost: 600, hours: 48, points: 32, loan: true },
-  trades:      { name: 'Trades (electrical)', blurb: 'Short classes, but each level needs 32 h on the job as an apprentice.', loc: 'yard', stages: 4, cost: 450, hours: 24, points: 42, loan: true, workHours: 32 },
+  trades:      { name: 'Trades (electrical)', blurb: 'Short classes, but each level needs 32 h on the job as an apprentice.', loc: 'campus', stages: 4, cost: 450, hours: 24, points: 42, loan: true, workHours: 32 },
   university:  { name: 'University degree', blurb: 'Four terms, one hoodie, several realisations.', loc: 'campus', stages: 4, cost: 800, hours: 42, points: 58, loan: true },
   management:  { name: 'Management course', blurb: 'Learn to say "alignment" without laughing.', loc: 'campus', stages: 1, cost: 1500, hours: 48, points: 18, loan: true },
 };
@@ -85,12 +99,37 @@ const HOMES = {
   condo: { name: 'Nice condo', rent: 480, wb: 14, blurb: 'In-suite laundry. +14 Wellbeing a week.' },
 };
 
-const FOOD = { price: 100, bulkWeeks: 3, bulkPrice: 240, max: 4 };
+// Without a fridge you can only keep food for one week.
+const FOOD = { price: 100, bulkWeeks: 3, bulkPrice: 240, max: 1, fridgeMax: 4, freezerMax: 8 };
+
+// Clothes, worst to best. Better clothes also count for jobs that need less.
+// Only the outfit you wear wears out, one week at a time.
+const CLOTHES = {
+  casual: { name: 'Casual clothes', level: 1, price: 90, weeks: 10, blurb: 'Clean T-shirt, jeans with only the intended holes.' },
+  smart:  { name: 'Smart clothes', level: 2, price: 190, weeks: 10, blurb: 'A shirt with a collar. People ask you for directions.' },
+  suit:   { name: 'Business suit', level: 3, price: 380, weeks: 12, blurb: 'You look like you own a boat. You do not own a boat.' },
+};
+const CHEAP_CLOTHES = { price: 45, weeks: 4 }; // the casual clothes at Walmart
+const START_CLOTHES = { casual: 6 };
 
 const ITEMS = {
-  ebike:    { name: 'E-bike', price: 600, blurb: 'Every trip takes 1 h, even in a transit strike.' },
-  laptop:   { name: 'Laptop', price: 400, blurb: 'Work remote jobs and take the online certificate from Home.' },
+  fridge:   { name: 'Fridge', price: 300, blurb: 'Keep up to 4 weeks of food, so you can buy in bulk.' },
+  freezer:  { name: 'Chest freezer', price: 200, needs: 'fridge', blurb: 'Keep up to 8 weeks of food. You will forget the peas.' },
+  airfryer: { name: 'Air fryer', price: 140, blurb: '+2 Wellbeing every week you eat groceries. You will tell everyone.' },
+  coffee:   { name: 'Coffee machine', price: 260, blurb: '+2 hours every week. Sleep is a suggestion.' },
+  washer:   { name: 'Washing machine', price: 320, blurb: 'Your clothes last twice as long. Your socks do not.' },
   mattress: { name: 'Real mattress', price: 450, blurb: 'Resting at Home gives +3 more Wellbeing.' },
+  laptop:   { name: 'Laptop', price: 400, blurb: 'Work remote jobs and take the online certificate from Home.' },
+  ebike:    { name: 'E-bike', price: 600, blurb: 'Every trip takes 1 h, even in a transit strike.' },
+};
+const COFFEE_HOURS = 2;
+const AIRFRYER_WB = 2;
+
+// The casino. Every game costs 1 hour and, on average, a bit of your money. The house wins.
+const CASINO = {
+  slots: { bet: 20, pays: { cherry: 5, lemon: 8, bell: 10, goose: 15, loonie: 25, seven: 50 } }, // three of a kind pays bet x this, a pair pays the bet back
+  roulette: { red: 100, number: 20, lucky: 17 },
+  cards: [50, 300],
 };
 
 const SUBS = {
@@ -112,23 +151,24 @@ const HUSTLE = { hours: 6, perLevel: 25, max: 6 };
 
 // How strong each perk is. If you change one, change its perkText below to match.
 const PERKS = {
-  walmartPrice: 0.45,      // Penny pays this share of Walmart prices
-  extraCash: { bill: 700, joy: 200 }, // added to starting cash
-  calmWb: 3,               // Wellbeing Kam and Sunny keep each week
+  walmartPrice: 0.55,      // Penny pays this share of Walmart prices
+  extraCash: { bill: 650, joy: 200 }, // added to starting cash
+  calmWb: 4,               // Wellbeing Kam and Sunny keep each week
+  freeShifts: 1,           // Manny's shifts each week that cost no Wellbeing
   hustlePay: 1.5,          // Chad's side hustle pay
 };
 
 // perk is what the rules check. perkText is what players read.
 const CHARACTERS = {
-  penny: { name: 'Penny Less', perk: 'groceries', perkText: 'Everything at Walmart is 55% off', bio: 'Owns a coupon binder with tabs.' },
-  bill:  { name: 'Bill Overdue', perk: 'credit', perkText: 'Starts with $700 more and pays half the card interest', bio: 'On first-name terms with the bank\'s hold music.' },
+  penny: { name: 'Penny Less', perk: 'groceries', perkText: 'Everything at Walmart is 45% off', bio: 'Owns a coupon binder with tabs.' },
+  bill:  { name: 'Bill Overdue', perk: 'credit', perkText: 'Starts with $650 more and pays half the card interest', bio: 'On first-name terms with the bank\'s hold music.' },
   paige: { name: 'Paige Turner', perk: 'study', perkText: 'Study sessions take 1 h less', bio: 'Reads the terms and conditions. For fun.' },
-  manny: { name: 'Manny Shifts', perk: 'overtime', perkText: 'Overtime costs at most 1 extra Wellbeing a shift', bio: 'Has not seen a Saturday since March.' },
+  manny: { name: 'Manny Shifts', perk: 'overtime', perkText: 'Overtime never costs extra Wellbeing, and the first shift each week costs 1 less', bio: 'Has not seen a Saturday since March.' },
   joy:   { name: 'Joy Rider', perk: 'travel', perkText: 'Trips take 1 h less (never under 1 h) and starts with $200 more', bio: 'Knows a shortcut. It is a bike lane.' },
-  kam:   { name: 'Kam Down', perk: 'calm', perkText: 'Loses 3 less Wellbeing a week', bio: 'Breathes in for four, out for rent.' },
+  kam:   { name: 'Kam Down', perk: 'calm', perkText: 'Loses 4 less Wellbeing a week', bio: 'Breathes in for four, out for rent.' },
   chad:  { name: 'Chad Hustleton', perk: 'hustle', perkText: 'Side hustles pay 50% more', bio: 'Wakes up at 4 a.m. to tell people about it.', rival: true, goals: { money: 60, career: 50, education: 40, wellbeing: 50 } },
   ivy:   { name: 'Ivy Overachiever', perk: 'study', perkText: 'Study sessions take 1 h less', bio: 'Asked for extra homework. As an adult.', rival: true, goals: { money: 40, career: 60, education: 60, wellbeing: 40 } },
-  sunny: { name: 'Sunny Daze', perk: 'calm', perkText: 'Loses 3 less Wellbeing a week', bio: 'No plan. No stress. Somehow has a pension.', rival: true, goals: { money: 50, career: 40, education: 40, wellbeing: 70 } },
+  sunny: { name: 'Sunny Daze', perk: 'calm', perkText: 'Loses 4 less Wellbeing a week', bio: 'No plan. No stress. Somehow has a pension.', rival: true, goals: { money: 50, career: 40, education: 40, wellbeing: 70 } },
 };
 
 // Colour-blind-friendly colours. Each has its own shape, so colour is never the only clue.
@@ -149,7 +189,7 @@ const HEADLINES = [
   { id: 'rentHike', title: 'Rents jump 10%', rumour: 'Landlords are "reviewing the market". Locking in a lease at Home would help.', text: 'Landlords cite "vibes". Anyone who locked in a lease is smug and protected.', sure: 0.85, rent: 1.1 },
   { id: 'groceries', title: 'Groceries up 40%', rumour: 'Grocery prices look ready to climb. Stock up at Walmart.', text: 'Cauliflower is now a financial asset. Lasts 3 weeks.', sure: 0.85, weeks: 3 },
   { id: 'aiWave', title: 'AI comes for the office', rumour: 'Office bosses have discovered chatbots. The online certificate protects your pay.', text: 'Office pay drops 25% for 4 weeks. Anyone with the online certificate now "manages the AI" and keeps full pay.', sure: 0.85, weeks: 4 },
-  { id: 'minWage', title: 'Minimum wage goes up', rumour: 'Politicians are being nice to baristas. An election may be near.', text: 'Barista, line cook and retail jobs pay $2 more per hour, for good.', sure: 0.9, entryWage: 2 },
+  { id: 'minWage', title: 'Minimum wage goes up', rumour: 'Politicians are being nice to baristas. An election may be near.', text: 'All entry-level jobs pay $2 more per hour, for good.', sure: 0.9, entryWage: 2 },
   { id: 'crash', title: 'Markets drop 15%', rumour: 'Analysts are "cautiously screaming". Index funds could dip.', text: 'Index funds fall 15%. An expert on TV says this was obvious.', sure: 0.7, index: 0.85 },
   { id: 'moon', title: 'Crypto jumps 40%', rumour: 'Your cousin says crypto is about to go "parabolic".', text: 'Your cousin was right. This will be unbearable.', sure: 0.55, crypto: 1.4, dud: { title: 'Crypto drops 25%', text: 'Your cousin has stopped replying.', crypto: 0.75 } },
   { id: 'strike', title: 'Transit strike', rumour: 'Bus drivers are drafting signs. An e-bike looks smart.', text: 'Every trip takes 1 h longer this week, unless you own an e-bike.', sure: 0.85, weeks: 1 },

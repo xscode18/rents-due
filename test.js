@@ -17,8 +17,9 @@ function check(G, where) {
   G.players.forEach(p => {
     const bad = ['cash', 'debt', 'loan', 'wb', 'hours', 'index', 'crypto', 'food'].find(k => !Number.isFinite(p[k]) || p[k] < -0.001);
     if (bad) throw new Error(`${where}: ${p.name} has ${bad} = ${p[bad]}`);
-    if (p.wb > 100 || p.food > FOOD.max) throw new Error(`${where}: ${p.name} over a limit`);
+    if (p.wb > 100 || p.food > foodRoom(p)) throw new Error(`${where}: ${p.name} over a limit`);
   });
+  G.players.forEach(p => OUTFITS.forEach(id => { if (!(p.clothes[id] >= 0 && p.clothes[id] <= CLOTHES[id].weeks)) throw new Error(`${where}: ${p.name} has odd ${id} clothes: ${p.clothes[id]}`); }));
   Object.keys(JOBS).forEach(j => { if (seatsLeft(G, j) < 0) throw new Error(`${where}: too many people hired as ${j}`); });
 }
 
@@ -65,6 +66,51 @@ function tally(title, count, run) {
   Object.keys(played).sort((a, b) => (wins[b] || 0) / played[b] - (wins[a] || 0) / played[a])
     .forEach(l => console.log(`  ${l.padEnd(12)} won ${String(Math.round(100 * (wins[l] || 0) / played[l])).padStart(3)}% of ${played[l]}`));
 }
+
+// ---------- quick checks of single rules ----------
+function rule(name, ok) { if (!ok) throw new Error(`Rule broken: ${name}`); }
+function checkRules() {
+  seed(1);
+  const G = newGame([seat('manny', GOAL_SETS.balanced)]);
+  startTurn(G);
+  G.phase = 'turn';
+  const p = current(G);
+  const can = id => { const a = actionsHere(G).find(x => x.id === id); return !!a && !a.block; };
+  p.cash = 5000;
+
+  p.loc = 'walmart';
+  p.food = 1;
+  rule('no fridge means one week of food', !can('food') && !can('bulk') && !can('item:freezer'));
+  doAction(G, 'item:fridge');
+  rule('a fridge allows bulk shopping', can('bulk') && doAction(G, 'bulk') && p.food === 4 && !can('food'));
+
+  p.job = 'advisor';
+  p.loc = 'bank';
+  rule('a suit job needs a suit', !can('work:advisor'));
+  p.loc = 'clothes';
+  doAction(G, 'wear:suit');
+  p.loc = 'bank';
+  rule('a suit unlocks it', can('work:advisor') && wearing(p) === 'suit');
+  p.clothes.suit = 1;
+  rule('clothes wear out', wearClothes(p) === 'suit' && p.clothes.suit === 0 && !can('work:advisor'));
+  p.items.washer = true;
+  p.clothes.suit = 1;
+  rule('a washing machine doubles their life', wearClothes(p) === null && p.clothes.suit === 0.5);
+
+  p.loc = 'casino';
+  p.hours = 60;
+  for (let i = 0; i < 300; i++) {
+    Object.assign(p, { cash: 1000, hours: 60 });
+    const lost = p.stats.casino;
+    doAction(G, 'cards:50');
+    if (cardsLive(G)) rule('only hit or stand during a hand', actionsHere(G).map(a => a.id).join() === 'hit,stand');
+    while (cardsLive(G)) doAction(G, handValue(G.casino.me) < 16 ? 'hit' : 'stand');
+    rule('a hand pays 0, 50, 100 or 125', [950, 1000, 1050, 1075].includes(p.cash) && p.cash === 1000 - (p.stats.casino - lost));
+  }
+  rule('an ace counts as 1 or 11', handValue([{ rank: 1 }, { rank: 13 }]) === 21 && handValue([{ rank: 1 }, { rank: 9 }, { rank: 5 }]) === 15);
+  console.log('Rules: all fine');
+}
+checkRules();
 
 // 1. Normal rivals. 2. Same goals, different careers. 3. Same everything, different goals. 4. Same goals, different characters.
 tally('Characters', GAMES, () => {
