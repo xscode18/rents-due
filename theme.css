@@ -1,0 +1,34 @@
+/* RENT'S DUE: the look of the game. Every colour, font, corner, shadow and gap of the map screen comes from here.
+   town.js reads the city colours from this file too, so changing one here changes it everywhere. */
+@font-face { font-family: "Lilita One"; src: url(fonts/lilita-one.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Nunito"; src: url(fonts/nunito.woff2) format("woff2"); font-weight: 600 800; font-display: swap; }
+
+:root {
+  /* words and panels */
+  --plum: #2B2140; --plum-soft: #5A4C74; --cream: #FFF6E6; --cream-deep: #F6E7CD; --panel-edge: #E8D3B0; --panel-lip: #CDB288; --panel-shine: #FFFDF7;
+  --frame: #3A2C56; --frame-lip: #251A3B; --muted-face: #E6D8C3; --alarm: #A32638;
+  --amber: #FFB02E; --amber-lip: #C97A12; --amber-light: #FFD27F;
+
+  /* stats, used for nothing else */
+  --stat-money: #2FA866; --stat-career: #3B82D6; --stat-education: #8A5CD6; --stat-wellbeing: #E5534B;
+
+  /* the city */
+  --grass: #8CBF6A; --grass-light: #A8D184; --tree: #4F8F5B; --tree-light: #7DB56F; --water: #3FB8C4; --water-light: #9FE3E4;
+  --road: #6B6480; --road-line: #E9DCC6; --sidewalk: #E9DCC6; --paving: #DCCDB4; --curb: #C4B191; --curb-shade: #A08D78;
+  --filler: #D9CDBE; --filler-light: #EADFCF; --filler-dark: #BBAC9C; --bike-lane: #8E86A3;
+  --sun: #FFE2B0; --shade: #4A3B78; --haze: #FFE9C6; --night: #4A3B78; --dusk: #FFB98A;
+
+  /* type */
+  --font-toy: "Lilita One", "Arial Rounded MT Bold", sans-serif; --font-text: "Nunito", "Segoe UI", sans-serif;
+  --text-s: 14px; --text-m: 16px; --text-l: 20px; --text-xl: 26px;
+
+  /* corners, edges, shadows and gaps */
+  --corner: 0px; --corner-s: 0px; --corner-pill: 0px; --edge: 2px; --lip-size: 5px;
+  --gap-xs: 4px; --gap-s: 8px; --gap-m: 12px; --gap-l: 18px;
+  --drop: 5px 11px 14px rgba(74, 59, 120, .34);
+  --piece: var(--drop); /* the raised edges are drawn by frames.js */
+  --inset: inset 0 2px 3px rgba(74, 59, 120, .38);
+
+  /* motion */
+  --quick: .16s; --springy: .22s cubic-bezier(.34, 1.56, .64, 1);
+}

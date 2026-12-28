@@ -10,10 +10,10 @@ const HOST = '0.0.0.0';
 const PORT = 4173; // changing this hides old saves, because browsers keep saves per address
 const URL_ = `http://localhost:${PORT}`;
 const FILES = {
-  '/': 'index.html', '/index.html': 'index.html', '/style.css': 'style.css', '/data.js': 'data.js', '/game.js': 'game.js', '/market.js': 'market.js', '/offers.js': 'offers.js', '/ai.js': 'ai.js', '/fx.js': 'fx.js',
-  '/art.js': 'art.js', '/pictures.js': 'pictures.js', '/people.js': 'people.js', '/town.js': 'town.js', '/rooms.js': 'rooms.js', '/sound.js': 'sound.js', '/ui.js': 'ui.js',
+  '/': 'index.html', '/index.html': 'index.html', '/theme.css': 'theme.css', '/style.css': 'style.css', '/map.css': 'map.css', '/retro.css': 'retro.css', '/fonts/lilita-one.woff2': 'fonts/lilita-one.woff2', '/fonts/nunito.woff2': 'fonts/nunito.woff2', '/data.js': 'data.js', '/game.js': 'game.js', '/market.js': 'market.js', '/offers.js': 'offers.js', '/awards.js': 'awards.js', '/ai.js': 'ai.js', '/fx.js': 'fx.js',
+  '/art.js': 'art.js', '/pictures.js': 'pictures.js', '/people.js': 'people.js', '/town.js': 'town.js', '/frames.js': 'frames.js', '/rooms.js': 'rooms.js', '/sound.js': 'sound.js', '/ui.js': 'ui.js',
 };
-const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2' };
 
 // Finds this computer's address on the Wi-Fi, which can change. Nothing is sent: this only asks Windows which address it would use.
 function showWifiLink() {
@@ -29,7 +29,7 @@ const server = http.createServer((req, res) => {
   if (!file) { res.writeHead(404); res.end('Not found'); return; }
   fs.readFile(path.join(__dirname, file), (err, body) => {
     if (err) { res.writeHead(500); res.end(`Could not read ${file}`); return; }
-    res.writeHead(200, { 'Content-Type': `${TYPES[path.extname(file)]}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Game': 'rents-due' });
+    res.writeHead(200, { 'Content-Type': file.endsWith('.woff2') ? TYPES['.woff2'] : `${TYPES[path.extname(file)]}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Game': 'rents-due' });
     res.end(body);
   });
 });

@@ -2,14 +2,15 @@
 // Money is in dollars, time is in hours, "wb" means Wellbeing (0-100).
 
 // How long a game lasts. target = base + goal points x per. Money is net worth in dollars.
+// half = the last week that counts as the first half of a usual game.
 // scale also stretches how much experience, networking and education can count.
 // Anything marked big: true below only exists in the long and unlimited games, and endless: true only in unlimited.
 const LENGTHS = {
-  medium: { name: 'Medium', weeks: 24, scale: 1, text: 'About 17 weeks. The usual climb.',
+  medium: { name: 'Medium', weeks: 24, half: 9, scale: 1, text: 'About 17 weeks. The usual climb.',
     targets: { money: { base: 11200, per: 15 }, career: { base: 51, per: 0.16 }, education: { base: 54, per: 0.09 }, wellbeing: { base: 26, per: 0.62 } } },
-  long: { name: 'Long', weeks: 52, scale: 2, text: 'About 33 weeks. Much bigger goals, with twice as many jobs, courses, homes and stocks.',
+  long: { name: 'Long', weeks: 52, half: 17, scale: 2, text: 'About 33 weeks. Much bigger goals, with twice as many jobs, courses, homes and stocks.',
     targets: { money: { base: 58000, per: 60 }, career: { base: 102, per: 0.32 }, education: { base: 108, per: 0.18 }, wellbeing: { base: 40, per: 0.6 } } },
-  unlimited: { name: 'Unlimited', weeks: Infinity, scale: 2, text: 'No finish line. Play until you retire. Best life score wins.',
+  unlimited: { name: 'Unlimited', weeks: Infinity, half: 17, scale: 2, text: 'No finish line. Play until you retire. Best life score wins.',
     targets: { money: { base: 58000, per: 60 }, career: { base: 102, per: 0.32 }, education: { base: 108, per: 0.18 }, wellbeing: { base: 40, per: 0.6 } } },
 };
 
@@ -48,9 +49,10 @@ const LOCATIONS = {
   office:   { name: 'Blah Blah Offices', sign: 'BLAH BLAH', does: 'Office jobs', x: 1100, y: 150, lines: ['Let us circle back to the circle.', 'This is a meeting about the meeting about meetings.', 'I put the "fun" in "quarterly funnel review".'] },
   rides:    { name: 'Vroom Bike Shop', sign: 'VROOM BIKES', does: 'Bikes and motorcycles', x: 1260, y: 230, lines: ['It goes zoom. Legally, I can only say "whoosh".', 'The bell is the best part. Ding ding. See?', 'Helmet hair is free with every purchase.'] },
   rec:      { name: 'Huff and Puff Gym', sign: 'HUFF + PUFF', does: 'Workouts, pool, spa', x: 140, y: 470, lines: ['Drop and give me one! Two if you are feeling fancy.', 'The pool is 40% chlorine and 60% toddlers.', 'I do not sweat. I sparkle aggressively.'] },
+  cinema:   { name: 'Snoreplex Theater', sign: 'SNOREPLEX', does: 'Movies for Wellbeing', x: 140, y: 310, lines: ['I was in a movie once. I played a lamp. Critics said "bright".', 'The popcorn costs more than your shoes. It is also crunchier.', 'Shh! It is starting. In forty minutes. After the ads.'] },
   home:     { name: 'Home-ish', sign: '', does: 'Rest and gig work', x: 460, y: 470, lines: ['The leak is a water feature. You are welcome.', 'The smoke alarm is not broken. It is singing.', 'I fixed the heat! It is now either zero or lava.'] },
   alley:    { name: 'Looty Alley', sign: 'PSST', does: 'Crime: risk hours for cash', x: 300, y: 550, lines: ['Dave is not here. I am not Dave. Dave says hi.', 'It fell off a truck. I was driving the truck.', 'The cat is the boss. Do not look the boss in the eye.'] },
-  shack:    { name: 'Odd Little Shack', sign: '?', does: 'Do not knock', x: 140, y: 310, lines: ['You are early. Or late. Time is mostly soup.', 'The jar likes you. That is not a good thing.', 'No refunds. No returns. No sudden movements.'], endless: true },
+  shack:    { name: 'Odd Little Shack', sign: '?', does: 'Do not knock', x: 300, y: 390, lines: ['You are early. Or late. Time is mostly soup.', 'The jar likes you. That is not a good thing.', 'No refunds. No returns. No sudden movements.'], endless: true },
   walmart:  { name: 'Wallet-Mart', sign: 'Wallet-Mart', does: 'Groceries and basics', x: 620, y: 550, lines: ['You came for milk. You will leave with a kayak.', 'Aisle nine is lost. Not closed. Lost.', 'Unexpected item in the bagging area. It is you.'] },
   tims:     { name: 'Tim Snortons Café', sign: 'Tim Snortons', does: 'Meals and friends', x: 780, y: 470, lines: ['One coffee with nineteen sugars, coming up.', 'The donut has a hole. So does my schedule.', 'We spell your name wrong on purpose. It is tradition.'] },
   outlet:   { name: 'Whoopsie Discounts', sign: 'WHOOPSIE!', does: 'New discounts weekly', x: 940, y: 550, lines: ['It is not broken. It is pre-broken.', 'The box says fridge. The box has lied before.', 'No refunds. No receipts. No eye contact.'] },
@@ -169,6 +171,19 @@ const HOMES = {
 // Without a fridge you can only keep food for one week.
 const FOOD = { price: 100, bulkWeeks: 3, bulkPrice: 240, max: 1, fridgeMax: 4, freezerMax: 8, tims: 130 }; // tims = a week of meals from Tim Snortons
 
+// Little things to eat and drink at Tim Snortons. They take no time, but each one works once a week and nobody can eat more than two.
+const TREATS = {
+  coffee:   { name: 'Extra-large double-double', price: 8, hours: 1, blurb: 'You can hear colours now.' },
+  donut:    { name: 'Maple-dip donut', price: 6, wb: 1, blurb: 'Gone before you sit down.' },
+  icedcap:  { name: 'Iced Snortcap', price: 11, wb: 2, blurb: 'Brain freeze included at no extra cost.' },
+  sandwich: { name: 'Breakfast sandwich', price: 14, wb: 2, blurb: 'Served all day, because mornings are a feeling.' },
+  bits:     { name: 'Box of 40 Snortbits', price: 22, wb: 3, blurb: 'For sharing. You do not share.' },
+  chili:    { name: 'Chili in a bread bowl', price: 30, wb: 4, blurb: 'The bowl is also food. What a time to be alive.' },
+  poutine:  { name: 'Loaded poutine', price: 38, wb: 5, blurb: 'Fries, cheese curds, gravy, silence.' },
+};
+const TREATS_A_WEEK = 2;
+const MEAL_BOX = { weeks: 2, price: 235 }; // two weeks of meals at once, for people with a fridge
+
 // Clothes, worst to best. Better clothes also count for jobs that need less.
 // Only the outfit you wear wears out, one week at a time.
 const CLOTHES = {
@@ -283,8 +298,15 @@ const FUN = {
   yoga:       { loc: 'rec', name: 'Yoga class', hours: 2, cost: 25, gains: [7, 3] },
   sauna:      { loc: 'rec', group: 'Sit back and relax', name: 'Sauna and steam room', hours: 2, cost: 45, gains: [8, 5] },
   massage:    { loc: 'rec', group: 'Sit back and relax', name: 'Massage', hours: 1, cost: 90, gains: [11] },
+  matinee:     { loc: 'cinema', film: true, name: 'Matinee', hours: 3, cost: 12, gains: [7, 3] },
+  blockbuster: { loc: 'cinema', film: true, name: 'Evening blockbuster', hours: 3, cost: 28, gains: [9, 4] },
+  recliner:    { loc: 'cinema', film: true, name: 'VIP recliner screening', hours: 3, cost: 70, gains: [13] },
+  marathon:    { loc: 'cinema', film: true, name: 'Movie marathon', hours: 6, cost: 40, gains: [16], films: 3 },
   therapy:    { loc: 'hospital', name: 'See a therapist', hours: 2, cost: 120, gains: [12] },
 };
+
+// What is on at the movie theater. Each screen shows a different one, and they change every week.
+const FILMS = ['Fast and Slightly Late 12', 'The Lord of the Onion Rings', 'Titanic 2: It Floats', 'Jurassic Parking', 'Mission: Improbable', 'Finding Rent', 'The Good, the Bad and the Invoice', 'Harry Plumber and the Leaky Pipe', 'Frozen Pizza', 'Star Wards: A New Nurse', 'Gone With the Wifi', 'The Silence of the Landlords', 'Raiders of the Lost Remote', 'Some Like It Lukewarm', 'Beauty and the Beets', 'Back to the Futon'];
 
 const SPA_WB = 4;
 
@@ -303,11 +325,16 @@ const STOCKS = {
   rail:     { name: 'Northern Rail', tag: 'RAIL', colour: '#3E6B4F', price: 320, drift: 0.024, swing: 0.06, jump: 0.04, risk: 'Low risk', blurb: 'Always late, always profitable.', big: true },
   beaver:   { name: 'BeaverTech AI', tag: 'BEAV', colour: '#8450BF', price: 550, drift: 0.027, swing: 0.18, jump: 0.16, risk: 'High risk', blurb: 'Nobody knows what it does. Very exciting.' },
   quantum:  { name: 'Quantum Labs', tag: 'QNTM', colour: '#A13B78', price: 1100, drift: 0.029, swing: 0.2, jump: 0.16, risk: 'High risk', blurb: 'Both up and down until you look.', big: true },
-  crypto:   { name: 'Crypto', tag: 'COIN', colour: '#9A6200', price: 120, drift: 0.022, swing: 0.24, jump: 0.16, risk: 'Very high risk', blurb: 'Jumps 8% if two or more players buy in the same week, and drops 8% if they sell.', coin: true },
+  crypto:   { name: 'Bitloonie', tag: 'COIN', colour: '#9A6200', price: 120, drift: 0.022, swing: 0.24, jump: 0.16, risk: 'Very high risk', blurb: 'The famous one. Your cousin has a poster of it.', coin: true },
+  stable:   { name: 'StableBuck', tag: 'STBL', colour: '#4C7A57', price: 10, drift: 0.012, swing: 0.015, jump: 0, risk: 'Low risk', blurb: 'Designed to do nothing. Does it beautifully.', coin: true, calm: true },
+  pancake:  { name: 'PancakeCoin', tag: 'PNCK', colour: '#A8621B', price: 2, drift: 0.018, swing: 0.34, jump: 0.24, risk: 'Very high risk', blurb: 'Flat most days. Then somebody flips it.', coin: true },
+  ether:    { name: 'Etherealm', tag: 'ETHR', colour: '#5A5FA8', price: 640, drift: 0.027, swing: 0.18, jump: 0.14, risk: 'High risk', blurb: 'Runs the apps that explain what it is.', coin: true, big: true },
+  moonmoose: { name: 'MoonMoose', tag: 'MNMS', colour: '#A03A5E', price: 5, drift: 0.02, swing: 0.4, jump: 0.28, risk: 'Extreme risk', blurb: 'The logo is a rocket with antlers. That is the whole plan.', coin: true, big: true },
   vault:    { name: 'Royal Vault Group', tag: 'RYVG', colour: '#33416E', price: 3200, drift: 0.028, swing: 0.06, jump: 0.04, risk: 'Low risk', blurb: 'Old money. It smells of leather.', big: true },
   titan:    { name: 'Titan Robotics', tag: 'TITN', colour: '#B8321F', price: 6500, drift: 0.034, swing: 0.13, jump: 0.1, risk: 'Medium risk', blurb: 'The robots are friendly. They asked us to say that.', big: true },
 };
 const JUMP = [0.12, 0.28];
+const CROWD = 0.08; // any coin but the calm one jumps this much if two or more players buy it in the same week, and drops if they sell
 // Stock tips about next week's prices. Players are never told these numbers: they have to judge the tip.
 // Sensible news is right 75% of the time, silly gossip only 25%.
 const GOSSIP = {
@@ -328,7 +355,10 @@ const NEWS = {
   rail:     { up: ['Northern Rail wins a ten-year freight contract.', 'Northern Rail raises its dividend after strong profits.'], down: ['Floods close the main Northern Rail line for weeks.', 'Northern Rail is fined for running late. Again.'] },
   beaver:   { up: ['BeaverTech AI signs a deal with a giant phone maker.', 'BeaverTech AI doubles its profit and beats every forecast.'], down: ['Regulators open an investigation into BeaverTech AI.', 'The chief engineer of BeaverTech AI quits for a rival.'] },
   quantum:  { up: ['Quantum Labs is granted a key patent.', 'The government awards Quantum Labs a large research grant.'], down: ['Quantum Labs delays its first product by a year.', 'A flagship test at Quantum Labs fails.'] },
-  crypto:   { up: ['A major bank starts accepting crypto.', 'Regulators approve the first crypto fund.'], down: ['A big crypto exchange is hacked.', 'Several countries plan to ban crypto payments.'] },
+  pancake:  { up: ['A breakfast chain starts accepting PancakeCoin.', 'A famous streamer shows off a huge pile of PancakeCoin.'], down: ['The founder of PancakeCoin has moved without telling anyone.', 'A PancakeCoin update deletes the wrong button.'] },
+  ether:    { up: ['Etherealm finishes a big upgrade without breaking anything.', 'Large banks start building on Etherealm.'], down: ['Etherealm fees triple overnight.', 'A bug freezes thousands of Etherealm accounts.'] },
+  moonmoose: { up: ['MoonMoose is trending in eleven countries.', 'A billionaire posts a single moose emoji. MoonMoose fans go wild.'], down: ['Half of all MoonMoose is sold by one person named Kevin.', 'The MoonMoose rocket turns out to be clip art.'] },
+  crypto:   { up: ['A major bank starts accepting Bitloonie.', 'Regulators approve the first Bitloonie fund.'], down: ['A big Bitloonie exchange is hacked.', 'Several countries plan to ban Bitloonie payments.'] },
   vault:    { up: ['Royal Vault Group reports record profits from its funds.', 'Royal Vault Group buys back a tenth of its own shares.'], down: ['Royal Vault Group warns of heavy losses on bad loans.', 'Large clients are leaving Royal Vault Group, filings show.'] },
   titan:    { up: ['Titan Robotics lands its largest factory order ever.', 'Titan Robotics cuts the cost of its robots in half.'], down: ['Titan Robotics recalls a robot that will not stop hugging.', 'A chip shortage halts production at Titan Robotics.'] },
 };
@@ -471,13 +501,14 @@ const OFFER_PACE = { medium: 1, long: 1.7, unlimited: 1.7 }; // better offers tu
 // from = the first week it can turn up in a medium game. price = dollars a week, added to the bills. once = paid a single time.
 // who = whose picture is on the pop-up. gives = what the player gets, in plain words.
 const OFFERS = {
-  // tips = private stock tips a week. right = how often they are true (players are never told). tone = how sure the paper sounds.
-  news: { who: 'paperseller', yes: 'Subscribe', no: 'No thanks', done: 'Your first tips are already in. Read them next to the map, or at the bank.', tiers: [
-    { name: 'The Morning Rumour', from: 2, price: 10, tips: 1, right: 0.62, tone: 'could', title: 'Extra! Extra!', pitch: 'A forty-year-old paper boy blocks your path. "Stock tips! Fairly fresh!"', gives: 'One private stock tip a week. Better than asking a pigeon.' },
-    { name: 'The Loonie Ledger', from: 6, price: 25, tips: 2, right: 0.7, tone: 'should', title: 'A better paper', pitch: '"Our reporters have been inside an actual bank. Twice."', gives: 'Two private stock tips a week, and they are right more often.' },
-    { name: 'The Market Herald', from: 10, price: 55, tips: 2, right: 0.8, tone: 'is set to', title: 'A serious paper', pitch: '"It has no crossword. That is how serious it is."', gives: 'Two private stock tips a week, from people who really know.' },
-    { name: 'The Private Wire', from: 14, price: 110, tips: 3, right: 0.9, tone: 'will', title: 'A plain envelope', pitch: 'The paper boy wears a suit now. "You never saw me. Same time next week?"', gives: 'Three private stock tips a week, and they are hardly ever wrong.' },
-    { name: 'The Insider Brief', from: 18, price: 400, tips: 3, right: 0.95, tone: 'will', title: 'The paper that does not exist', pitch: '"Burn it after reading. Or recycle it. We are not monsters."', gives: 'Three private stock tips a week. It is practically tomorrow\'s news.', big: true },
+  // Sold at the bank instead of turning up. back = the share of a drop you get back, cap = the most it pays in a week.
+  news: { shop: 'bank', tiers: [
+    { name: 'The Daily Fail', price: 6, back: 0.15, cap: 60, pitch: 'Mostly horoscopes. One of them was about bonds.' },
+    { name: 'The New Yolk Times', price: 15, back: 0.25, cap: 200, pitch: 'All the news that is fit to scramble.' },
+    { name: 'The Financial Crimes', price: 35, back: 0.4, cap: 600, pitch: 'It names names. Most of them are advertisers.' },
+    { name: 'The Wall Street Gerbil', price: 80, back: 0.55, cap: 2000, pitch: 'Small, nervous, and always running from something.' },
+    { name: 'Gloomberg', price: 250, back: 0.6, cap: 8000, pitch: 'Every headline is just the word "yikes".', big: true },
+    { name: 'Forbidden', price: 2000, back: 0.65, cap: 50000, pitch: 'A list of the richest people, and which of them bit the reporter.', big: true },
   ] },
   // limit = how much you can borrow, loan = how much at a time, interest = per week. Both amounts double in longer games.
   card: { who: 'bankcaller', yes: 'Upgrade', no: 'Hang up', done: 'It arrives in a very small box with a very long contract. You can borrow more at the bank now.', tiers: [
@@ -498,18 +529,37 @@ const OFFERS = {
     { name: 'Plus cover', from: 7, price: 18, stolen: 1, bills: 0.5, title: 'What if a piano falls on you?', pitch: '"What if two do? Nobody ever plans for the second piano."', gives: 'Pays back everything stolen from you, and half of surprise bills.' },
     { name: 'Total cover', from: 11, price: 32, stolen: 1, bills: 1, title: 'Cover for everything', pitch: '"Meteors. Moose. Marriage. You simply never know."', gives: 'Pays back everything stolen from you, and every surprise bill.' },
   ] },
-  // odds = the chance that asking for a raise works, raise = dollars an hour.
-  coach: { who: 'coach', yes: 'Sign me up', no: 'Back away slowly', once: true, done: 'You leave with a certificate and a slightly louder voice.', tiers: [
-    { name: 'Career workshop', from: 3, price: 60, odds: 0.75, raise: 2, title: 'You! Yes, you!', pitch: '"One folding chair, weak coffee and a slideshow called You, But Louder."', gives: 'Asking for a raise works 75% of the time from now on.' },
-    { name: 'Personal coach', from: 8, price: 160, odds: 0.85, raise: 2, title: 'I believe in you. For money.', pitch: '"Say it with me: I am worth it. Louder! The lobby can\'t hear you!"', gives: 'Asking for a raise works 85% of the time from now on.' },
-    { name: 'Executive coach', from: 13, price: 380, odds: 0.95, raise: 3, title: 'Time to think bigger', pitch: '"Stop asking for raises. Start announcing them."', gives: 'Asking for a raise works 95% of the time, and each one adds $3 an hour instead of $2.' },
-  ] },
 };
-const RAISE = { odds: 0.65, raise: 2, most: 3 }; // without a coach. most = raises per job
-const NO_THANKS = ['They nod, as if this was the plan all along.', 'You close the door. The door was already closed.', 'They say they will be back. They always say that.', 'You walk away feeling taller.', 'They look at your shoes and say nothing.'];
+// Asking for a raise costs hours. A yes means working another workFirst hours before the next one, a no only means waiting for next week. works = how often they say yes (players are never told).
+// early is for the first half of a game and late for the second half, when raises are bigger. most = no more raises in one job after this many dollars an hour.
+const RAISE = {
+  works: 0.65, workFirst: 60, most: 6,
+  early: { pay: 2, hours: 3 }, late: { pay: 3, hours: 4 },
+  no: ['"Not this quarter." You got a branded mug.', '"We are a family." Families, it turns out, are unpaid.', '"Great question." It was not answered.', '"Let us revisit this." They have already left the room.'],
+};
+// Things to race for. The first player to get there wins the prize, and everyone who gets there later gets LATE_PRIZE.
+// need and prize = [medium game, longer games]. what = which number counts, see AWARD_COUNTS in awards.js. {n} is the number needed. For homes the number is their place in HOMES, and {home} is its name. weekEnd = only checked once everybody has paid their bills.
+const LATE_PRIZE = { wb: 2 };
+const AWARDS = {
+  nestegg:  { name: 'Nest egg', text: 'Be worth {n}', what: 'worth', money: true, need: [3000, 15000], prize: [{ cash: 200 }, { cash: 1000 }] },
+  serious:  { name: 'Serious money', text: 'Be worth {n}', what: 'worth', money: true, need: [8000, 40000], prize: [{ cash: 400 }, { cash: 2500 }] },
+  million:  { name: 'Millionaire', text: 'Be worth {n}', what: 'worth', money: true, need: [0, 1000000], prize: [{}, { cash: 50000 }], endless: true },
+  trader:   { name: 'Sharp trader', text: 'Make {n} in total from selling stocks and crypto', what: 'profit', money: true, need: [500, 5000], prize: [{ cash: 150 }, { cash: 1000 }] },
+  ladder:   { name: 'On the ladder', text: 'Reach {n} Career', what: 'career', need: [30, 60], prize: [{ cash: 100 }, { cash: 500 }] },
+  bigjob:   { name: 'Big deal', text: 'Reach {n} Career', what: 'career', need: [50, 100], prize: [{ cash: 250 }, { cash: 1500 }] },
+  raises:   { name: 'Worth every penny', text: 'Get {n} raises', what: 'raises', need: [2, 4], prize: [{ wb: 6 }, { wb: 8 }] },
+  worker:   { name: 'Workhorse', text: 'Work {n} hours', what: 'worked', need: [250, 600], prize: [{ cash: 150 }, { cash: 700 }] },
+  graduate: { name: 'Cap and gown', text: 'Finish {n} courses', what: 'courses', need: [2, 4], prize: [{ cash: 200 }, { cash: 800 }] },
+  bookworm: { name: 'Bookworm', text: 'Study for {n} hours', what: 'studied', need: [100, 250], prize: [{ wb: 6 }, { wb: 8 }] },
+  happy:    { name: 'Living the dream', text: 'End a week with {n} Wellbeing', what: 'wellbeing', weekEnd: true, need: [75, 90], prize: [{ cash: 150 }, { cash: 500 }] },
+  films:    { name: 'Film buff', text: 'See {n} movies at the theater', what: 'movies', need: [5, 12], prize: [{ wb: 8 }, { wb: 10 }] },
+  comforts: { name: 'Home comforts', text: 'Own {n} things for your home', what: 'things', need: [4, 8], prize: [{ cash: 150 }, { cash: 600 }] },
+  movingup: { name: 'Moving up', text: 'Live in a {home} or somewhere better', what: 'home', need: [3, 6], prize: [{ wb: 6 }, { wb: 8 }] },
+  explorer: { name: 'Seen it all', text: 'Visit all {n} places in town', what: 'places', need: [17, 17], prize: [{ cash: 150 }, { cash: 250 }] },
+  collector:{ name: 'Collector', text: 'Own {n} absurd treasures', what: 'treasures', need: [0, 3], prize: [{}, { cash: 25000 }], endless: true },
+};
 
-// How hard private tips push a price. The more money players already have in a stock, the less a tip moves it.
-const PAPER = { move: [0.04, 0.1], pricedIn: 400000 };
+const NO_THANKS = ['They nod, as if this was the plan all along.', 'You close the door. The door was already closed.', 'They say they will be back. They always say that.', 'You walk away feeling taller.', 'They look at your shoes and say nothing.'];
 
 // The jackpot grows every week nobody wins: by grow, plus half of what was spent on tickets.
 const LOTTERY = {

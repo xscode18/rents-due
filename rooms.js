@@ -101,6 +101,15 @@ const ROOMS = {
     + standing(50, 46, 'rec', 92) + counter(26, 60, 62, 18, APRICOT, () => board(9, 9, 44, 15, 'SWEAT HERE', 7, CORAL), WHITE) + cylinder(36, 68, 38, 6, 5, WHITE) + cube(62, 63, 38, 16, 10, 8, SKY)
     + shadow(112, 34, 26, 44, 12) + cube(112, 34, 0, 26, 46, 8, '#3A4358') + cube(115, 34, 8, 3, 3, 38, '#6C778D') + cube(134, 34, 8, 3, 3, 38, '#6C778D') + cube(113, 32, 44, 26, 5, 14, '#2B3558', { left: () => rect(3, 3, 20, 8, '#8FE3FF') })
     + (() => { const [cx, cy] = P(22, 126, 13); return `<ellipse cx="${cx + 5}" cy="${cy + 13}" rx="18" ry="6" fill="${INK}" opacity=".18"/>` + dot(cx, cy, 14, APRICOT) + line(`M${cx - 14} ${cy}h28M${cx} ${cy - 14}v28M${cx - 10} ${cy - 10}q9 10 0 20M${cx + 10} ${cy - 10}q-9 10 0 20`, 1.700, '#8A4B1E') + dot(cx, cy, 14, 'url(#shade)'); })(),
+  // A lobby with a ticket booth. The booth hides everything below the shoulders, because that is all there is of the person inside.
+  cinema: (p, G) => shell('#3B2F6B', () => tiles('#7A1F3D', '#661832', 6) + [[25, 25], [75, 75], [125, 125], [75, 25], [25, 75], [125, 75], [75, 125]].map(([x, y]) => shape(`M${x} ${y - 7}L${x + 2} ${y - 2}L${x + 7} ${y}L${x + 2} ${y + 2}L${x} ${y + 7}L${x - 2} ${y + 2}L${x - 7} ${y}L${x - 2} ${y - 2}Z`, GOLD, 'opacity=".55"')).join(''), GOLD)
+    + wallLeft(() => rect(10, 16, 94, 34, '#1E1740', 2) + words(57, 28, 'NOW SHOWING', 9, GOLD) + words(57, 37, filmOf(G, 'matinee').toUpperCase(), 4.400, WHITE) + words(57, 44, filmOf(G, 'blockbuster').toUpperCase(), 4.400, WHITE) + Array.from({ length: 12 }, (_, i) => dot(14 + i * 7.800, 13.500, 1.800, '#FFF3C4') + dot(14 + i * 7.800, 52.500, 1.800, '#FFF3C4')).join(''))
+    + wallRight(() => frame(12, 20, 32, 46, rect(0, 0, 40, 40, '#2D7FB8') + shape('M4 30H36L31 37H9Z', '#7A2A22') + rect(14, 20, 4, 10, WHITE) + rect(22, 17, 4, 13, WHITE) + shape('M0 34Q10 30 20 34T40 34V40H0Z', '#8FD3EC'), GOLD) + frame(52, 20, 32, 46, rect(0, 0, 40, 40, '#E0A33A') + dot(20, 21, 11, '#6E8F3A') + dot(16, 18, 2.500, WHITE) + dot(24, 18, 2.500, WHITE) + line('M14 26q6 4 12 0', 2, INK), GOLD) + rect(100, 34, 36, 98, '#1E1740') + rect(103, 37, 30, 95, '#8E2445') + rect(117.300, 37, 1.400, 95, '#5E1530') + dot(114, 88, 1.800, GOLD) + dot(122, 88, 1.800, GOLD) + rect(102, 22, 32, 9, '#C8323C', 1) + words(118, 29, 'SCREEN 1', 6, WHITE))
+    + shadow(88, 12, 40, 22, 40) + cube(88, 12, 0, 40, 22, 30, '#C8323C', { left: () => [0, 1, 2, 3].map(i => rect(i * 10, 0, 5, 30, WHITE)).join('') }) + cube(90, 14, 30, 36, 18, 26, '#FFF3D0', { left: () => rect(2, 2, 32, 22, 'url(#glass)') + [[6, 20], [11, 17], [17, 19], [23, 16], [29, 19], [9, 22], [20, 22], [26, 22]].map(([x, y]) => dot(x, y, 3.400, '#FFE9A8')).join('') }) + cube(88, 12, 56, 40, 22, 6, '#C8323C', { left: () => words(20, 5, 'POPCORN', 5.500, WHITE) })
+    + shadow(20, 44, 56, 34, 60) + cube(22, 46, 0, 52, 8, 104, '#F0D7A2') + standing(46, 60, 'cinema', 84)
+    + cube(20, 66, 0, 56, 12, 64, '#C8323C', { left: () => rect(4, 8, 48, 46, '#A32432', 1) + board(8, 18, 40, 16, 'TICKETS', 8.500, '#1E1740', GOLD) }) + cube(18, 64, 64, 60, 16, 4, GOLD)
+    + cube(20, 74, 68, 4, 4, 38, GOLD) + cube(72, 74, 68, 4, 4, 38, GOLD) + cube(16, 42, 106, 64, 40, 9, '#C8323C', { left: () => board(3, 1, 58, 7, LOCATIONS.cinema.sign, 6.500, '#1E1740', GOLD) })
+    + [[96, 118], [134, 118]].map(([x, y]) => cylinder(x, y, 0, 5, 3, GOLD) + cylinder(x, y, 3, 1.500, 27, GOLD) + cylinder(x, y, 30, 2.600, 3, GOLD)).join('') + (() => { const [ax, ay] = P(96, 118, 29), [bx, by] = P(134, 118, 29); return line(`M${ax} ${ay}Q${(ax + bx) / 2} ${(ay + by) / 2 + 17} ${bx} ${by}`, 3.600, '#C22F4B'); })(),
   clothes: () => shell('#F9D9E6', () => planks('#D9AE86'), '#A8326B')
     + wallLeft(() => rect(20, 20, 38, 96, GOLD, 19) + rect(24, 24, 30, 90, 'url(#glass)', 15) + rect(76, 30, 62, 3, '#8792A6') + [[80, CORAL], [94, TEAL], [108, GOLD], [122, SKY]].map(([x, c]) => line(`M${x + 6} 31v4`, 1.500, '#6C778D') + shape(`M${x + 3} 36h6l5 5-2 6-2-1v26H${x + 2}V46l-2 1-2-6z`, c)).join(''))
     + wallRight(() => board(16, 22, 100, 24, LOCATIONS.clothes.sign, 16, '#A8326B', WHITE) + rect(20, 60, 60, 3, '#8792A6') + [[22, NAVY], [37, WHITE], [52, '#5B6C8F'], [66, PLUM]].map(([x, c]) => line(`M${x + 6} 61v4`, 1.500, '#6C778D') + shape(`M${x + 3} 66h6l4 4v30H${x - 1}V70z`, c) + shape(`M${x + 3} 66h6l-3 12z`, WHITE)).join('') + shape('M100 52h40v80h-40z', '#C22F4B') + [106, 114, 122, 130].map(x => rect(x, 52, 2, 80, '#9C2440')).join('') + rect(97, 49, 46, 4, GOLD))
@@ -149,14 +158,14 @@ const ROOMS = {
 };
 
 // Where the player stands in each room.
-const VISITOR = { alley: [128, 96], rides: [134, 104], home: [118, 118], casino: [142, 100], rec: [130, 104] };
+const VISITOR = { alley: [128, 96], rides: [134, 104], home: [118, 118], casino: [142, 100], rec: [130, 104], cinema: [126, 84] };
 // A pet on the floor. Its picture stands on the bottom of a 100 x 100 square.
 const petAt = (x, y, who) => { const [cx, cy] = P(x, y); return `<ellipse cx="${cx + 2}" cy="${cy}" rx="15" ry="5" fill="${INK}" opacity=".24"/><g transform="translate(${cx - 21} ${cy - 41}) scale(.42)"><use href="#face-${who}"/></g>`; };
 
 function scene(G, p) {
   lights = [];
   const [x, y] = p.loc === 'home' && p.items.hottub ? [86, 112] : VISITOR[p.loc] || [138, 82];
-  const art = ROOMS[p.loc](p);
+  const art = ROOMS[p.loc](p, G);
   lights = [];
   return `<svg class="scene" viewBox="-168 -152 336 320" aria-hidden="true">${art}${standing(x, y, p.char, 92, outfitOf(p))}</svg>`;
 }
@@ -233,9 +242,35 @@ const TREASURE_ART = {
   jar: () => rect(13, 3, 22, 7, '#8A6A4E', 2) + rect(9, 9, 30, 36, '#BFE8E2', 8) + rect(12, 20, 24, 22, '#A9D94F', 6) + dot(20, 30, 4, WHITE) + dot(29, 29, 3, WHITE) + dot(20.500, 30, 1.800, INK) + dot(29, 29.300, 1.400, INK) + line('M19 37q5 3 10-1', 1.6, INK) + line('M13 15V34', 2.4, WHITE, 'opacity=".8"'),
   moon: () => dot(24, 24, 23, INK) + dot(24, 24, 18, '#E9E4D2') + [[17, 18, 4], [30, 16, 2.600], [31, 30, 5], [17, 32, 3], [24, 24, 2]].map(([x, y, q]) => dot(x, y, q, '#C9C3AE')).join('') + line('M33 6V18', 1.8, WHITE) + shape('M33 6L43 9L33 12Z', CORAL),
 };
+// At the movies, 48 x 48.
+const FILM_ART = {
+  matinee: () => `<g transform="rotate(-14 24 24)">${shape('M3 14H45V20a4 4 0 0 0 0 8V34H3V28a4 4 0 0 0 0-8Z', '#F2C14E')}${rect(9, 18, 30, 12, '#FFF3D0', 1)}${words(24, 27, 'ADMIT 1', 7, '#7A2A22')}</g>`,
+  blockbuster: () => [[13, 12], [21, 8], [29, 8], [36, 12], [17, 16], [25, 13], [32, 16]].map(([x, y]) => dot(x, y, 5.5, '#FFF3D0') + dot(x + 1.5, y + 1, 2, '#F2C14E')).join('') + shape('M8 17H40L36 46H12Z', WHITE) + [0, 2, 4].map(i => shape(`M${8 + i * 6.4} 17h6.4L${17.6 + i * 4.8} 46h-4.8Z`, '#C8323C')).join(''),
+  recliner: () => rect(12, 5, 24, 24, '#8E2445', 5) + rect(5, 19, 9, 20, '#B23058', 4) + rect(34, 19, 9, 20, '#B23058', 4) + rect(12, 25, 24, 11, '#C94A72', 3) + rect(9, 35, 30, 8, '#6B1A34', 2) + dot(38.5, 19, 3, WHITE) + words(24, 18, 'VIP', 8, GOLD),
+  marathon: () => dot(24, 24, 21, SLATE) + dot(24, 24, 18, '#8792A6') + [0, 1, 2, 3, 4].map(i => dot(24 + 11 * Math.sin(i * 1.2566), 24 - 11 * Math.cos(i * 1.2566), 4.4, INK)).join('') + dot(24, 24, 3, INK),
+};
 const bag = n => Array.from({ length: n }, (_, i) => `<g transform="translate(${i * 21} ${i % 2 * 4})">${rect(4, 26, 4, 14, LEAF, 2)}${dot(15, 26, 6, CORAL)}${rect(19, 16, 5, 20, '#E2AE6E', 2.5)}${shape('M1 30H28L26 62H3Z', '#D9A86C')}${shape('M1 30H28L26 62H3Z', 'url(#shade)')}</g>`).join('');
+// Things to eat and drink, 48 x 48.
+const cupOf = (body, lid, band) => shape('M13 14H35L32 45H16Z', body) + rect(11, 9, 26, 6, lid, 2.500) + shape('M14.500 24H33.500L32.600 34H15.400Z', band);
+const TREAT_ART = {
+  coffee: () => cupOf(WHITE, '#7A2A22', '#B8352F') + line('M19 6q-3-3 0-6M29 6q-3-3 0-6', 2, '#AEB8C8'),
+  donut: () => '<ellipse cx="24" cy="27" rx="20" ry="16" fill="#C98A4F"/><ellipse cx="24" cy="23" rx="19" ry="14.500" fill="#8A4B22"/><ellipse cx="24" cy="23" rx="6.500" ry="4.500" fill="#F4E3C6"/>' + line('M10 20q5-7 13-7', 2.4, WHITE, 'opacity=".5"'),
+  icedcap: () => line('M30 3L25 16', 3, CORAL) + shape('M13 16H35L32 46H16Z', '#C79A6B') + shape('M13 16H35L34 25Q24 21 14 25Z', '#F4E3C6') + '<path d="M11 16a13 10 0 0 1 26 0z" fill="#DDEBF0" opacity=".9"/>',
+  sandwich: () => shape('M6 22a18 14 0 0 1 36 0z', '#D9964A') + rect(5, 22, 38, 5, '#F4C64B', 2) + rect(6, 27, 36, 6, '#8A4B32', 3) + shape('M5 34H43V37a6 6 0 0 1-6 6H11a6 6 0 0 1-6-6z', '#D9964A') + [[16, 14], [24, 11], [31, 15]].map(([x, y]) => dot(x, y, 1.2, '#F9E7C4')).join(''),
+  bits: () => [[14, 17, '#8A4B22'], [24, 14, '#EF8FB0'], [34, 17, '#D9A05B'], [19, 22, '#F4E3C6'], [29, 22, '#8A4B22']].map(([x, y, c]) => dot(x, y, 6, c)).join('') + shape('M5 23H43L39 45H9Z', '#B8352F') + rect(9, 30, 30, 6, WHITE, 2),
+  chili: () => shape('M4 25H44Q43 44 24 44T4 25Z', '#D9964A') + '<ellipse cx="24" cy="25" rx="20" ry="7.500" fill="#E8B672"/><ellipse cx="24" cy="25" rx="16" ry="5.500" fill="#A5341F"/>' + [[18, 24], [25, 27], [31, 24]].map(([x, y]) => dot(x, y, 2, '#5E1D12')).join('') + line('M18 14q-3-4 0-8M28 14q-3-4 0-8', 2, '#AEB8C8'),
+  poutine: () => shape('M5 26H43L38 45H10Z', '#EDE4D2') + [[10, 14, -14], [17, 10, 6], [24, 9, -4], [31, 11, 10], [36, 15, 18]].map(([x, y, deg]) => rect(x - 2.500, y, 5, 19, '#F2BF4E', 1.5, `transform="rotate(${deg} ${x} ${y + 9})"`)).join('') + shape('M7 27q4-8 10-4t9-1 8 2 7 3v3H7z', '#7A4322') + [[15, 24], [24, 21], [33, 25]].map(([x, y]) => dot(x, y, 3, '#FFF3D0')).join(''),
+};
+// A folded newspaper. The better the paper, the fancier its colour.
+const PAPER_INK = ['#8792A6', '#C98F1C', '#B8321F', '#1E3057', '#4A3B78', '#143C2E'];
+const paperArt = tier => rect(6, 8, 36, 34, '#D5CDBB', 2) + rect(3, 5, 36, 34, '#F7F3E6', 2, 'stroke="#C9BFA8" stroke-width="1"') + rect(6, 8, 30, 7, PAPER_INK[tier - 1], 1) + rect(6, 18, 13, 12, '#C9C3B4', 1) + line('M22 19h13M22 23h13M22 27h13M7 33h28M7 36h20', 1.6, '#8792A6');
+
 function thumb(id, p) {
   const [kind, what] = id.replace(/^deal:/, '').split(':');
+  if (kind === 'fun' && FILM_ART[what]) return mini('0 0 48 48', FILM_ART[what]());
+  if (kind === 'treat') return mini('0 -4 48 52', TREAT_ART[what]());
+  if (kind === 'paper') return mini('0 0 46 46', paperArt(Number(what)));
+  if (kind === 'mealbox') return mini('0 -4 76 62', shape('M6 16H36L33 52H9Z', '#B23A32') + rect(9, 30, 24, 8, WHITE, 1) + shape('M40 10H70L67 52H43Z', '#8E2A2E') + rect(43, 28, 24, 8, WHITE, 1) + line('M14 16v-5h14v5M48 10V5h14v5', 2.4, '#5E1D1A'));
   if (kind === 'treasure') return mini('-2 -2 52 52', TREASURE_ART[what]());
   if (kind === 'ride') return mini('-46 -56 92 64', RIDE_ART[what]());
   if (kind === 'move') { lights = []; const art = HOME_ART[what](); lights = []; return mini(HOME_BOX[what], art, 'tall home'); }

@@ -21,12 +21,12 @@ function newGame(seats, length = 'medium') {
   const G = {
     length, week: 0, phase: 'news', order: [], turn: 0,
     players: seats.map((seat, id) => newPlayer(seat, id, length)),
-    market: newMarket(length), gossip: [], heard: [], stories: [], deals: [], rentMult: 1, entryWage: 0, economy: newEconomy(),
+    market: newMarket(length), gossip: [], heard: [], deals: [], rentMult: 1, entryWage: 0, economy: newEconomy(),
     lottery: { pot: LOTTERY.start[length], sold: {} }, bets: [], deeds: [], notices: [], front: null,
     active: {},            // headline id -> last week it applies
     headline: null, rumour: null, rumourDeck: [], weekends: shuffle(WEEKENDS.map(w => w.id)),
     event: null, receipt: null, weekend: null, winner: null, casino: null,
-    log: [],
+    log: [], ...newAwards(),
   };
   G.players.filter(p => p.ai).forEach(p => choosePlan(G, p));
   startWeek(G); // week 1 is always quiet
@@ -37,15 +37,17 @@ function newPlayer(seat, id, length) {
   return {
     id, length, name: seat.name, char: seat.char, colour: seat.colour || 0, ai: seat.ai, goals: { ...seat.goals }, extraMoney: 0,
     cash: RULES.startCash + (PERKS.extraCash[seat.char] || 0),
-    debt: 0, frozen: false, shares: {}, ride: null, gear: 0, wager: 0, owed: 0,
+    debt: 0, frozen: false, shares: {}, paid: {}, sale: null, // paid = what the shares they still own cost, sale = the last thing they sold
+    ride: null, gear: 0, wager: 0, owed: 0,
     job: 'gig', raise: 0, raiseHours: 0, exp: {}, hoursWorked: 0, network: 0,
     edu: {}, wb: RULES.startWellbeing, home: 'room', lease: 0, food: 1,
     clothes: { casual: 0, smart: 0, suit: 0, ...START_CLOTHES }, items: {}, subs: {}, hustle: 0, fluShot: false,
     hours: 0, loc: 'home', did: {}, shifts: 0, studies: 0,
     seen: [], finished: false,
-    tiers: { news: 0, card: 0, pet: 0, insurance: 0, coach: 0 }, asked: {}, lastTips: [], // see OFFERS
+    tiers: { news: 0, card: 0, pet: 0, insurance: 0 }, asked: {}, paperBack: 0, // see OFFERS
     loan: null, cousin: 0, taxed: 0, taxFrom: 0, before: {},
-    stats: { earned: 0, takeout: 0, trips: 0, interest: 0, studied: 0, fun: 0, rent: 0, casino: 0, crime: 0, robbed: 0 },
+    stats: { earned: 0, takeout: 0, trips: 0, interest: 0, studied: 0, fun: 0, rent: 0, casino: 0, crime: 0, robbed: 0, profit: 0, raises: 0, movies: 0 },
+    been: ['home'], // every place they have visited
   };
 }
 
@@ -129,11 +131,14 @@ function startWeek(G) {
   moveMarkets(G);
   applyHeadline(G);
   recordPrices(G);
+  paperPays(G);
   drawRumour(G);
   drawGossip(G);
-  drawStories(G);
   drawDeals(G);
   if ((G.week + 1) % TAX.every === 0) G.notices.push('Tax time is next week.');
+  checkAwards(G);
+  G.notices.push(...G.awardNews);
+  G.awardNews = [];
   // Whoever is furthest behind goes first and gets first pick of the jobs.
   const place = shuffle(G.players.map(p => p.id));
   G.order = place.sort((a, b) => overall(G, G.players[a]) - overall(G, G.players[b]));
@@ -141,19 +146,20 @@ function startWeek(G) {
   G.phase = 'news';
 }
 
+const moveCoins = (G, by) => Object.entries(G.market).filter(([id]) => wildCoin(id)).forEach(([, s]) => { s.price *= by; });
 function applyHeadline(G) {
   const h = HEADLINES.find(x => x.id === G.rumour);
   if (!h) { G.headline = { title: 'Slow news week', text: pick(QUIET_WEEKS) }; return; }
   if (rand() > h.sure) {
     const dud = h.dud || { title: 'False alarm', text: `Everyone panicked about "${h.title}". Nothing happened.` };
-    if (dud.crypto) G.market.crypto.price *= dud.crypto;
+    if (dud.crypto) moveCoins(G, dud.crypto);
     G.headline = { title: dud.title, text: dud.text };
     return;
   }
   if (h.weeks) G.active[h.id] = G.week + h.weeks - 1;
   if (h.rent) G.rentMult = Math.min(3, G.rentMult * h.rent); // even landlords have limits
   if (h.market) Object.values(G.market).forEach(s => { s.price *= h.market; });
-  if (h.crypto) G.market.crypto.price *= h.crypto;
+  if (h.crypto) moveCoins(G, h.crypto);
   if (h.entryWage) G.entryWage += h.entryWage;
   if (h.cash) G.players.forEach(p => { p.cash += h.cash; });
   if (h.flu) G.players.filter(p => !p.fluShot).forEach(p => { p.wb = clamp(p.wb - h.flu, 0, 100); });
@@ -189,7 +195,7 @@ function chooseEvent(G, choiceIndex) {
   const p = current(G);
   const event = popup(G), choice = event.choices[choiceIndex];
   if (choice.block) return;
-  if (choice.run) { Object.assign(G.event, { title: event.title, who: event.who, player: event.player }); G.event.result = { changes: [], ...choice.run() }; say(G, `${p.name}: ${choice.label.toLowerCase()}`, p); return; }
+  if (choice.run) { Object.assign(G.event, { title: event.title, who: event.who, player: event.player }); G.event.result = { changes: [], ...choice.run() }; say(G, `${p.name}: ${choice.label.toLowerCase()}`, p); checkAwards(G); return; }
   const before = applyEffect(G, p, choice);
   let text = choice.text || '', lost = choice.cash || 0;
   let changes = before;
@@ -203,6 +209,7 @@ function chooseEvent(G, choiceIndex) {
   if (refund) { p.cash += refund; changes = [...changes, { label: `Insurance paid back ${cash$(refund)}`, good: true }]; }
   G.event.result = { text, changes };
   say(G, `${p.name}: ${choice.label.toLowerCase()}`, p);
+  checkAwards(G);
 }
 
 // Applies an event effect to a player and returns short labels for the screen.
@@ -270,6 +277,7 @@ function endTurn(G) {
   if (p.debt > Math.max(RULES.collectionsAt, cardLimit(p) * 1.2) && !p.frozen) { wb -= 4; lines.push({ label: 'Collections calls (-4 Wellbeing)', amount: 0 }); }
   p.wb = clamp(p.wb + wb, 0, 100);
   p.hours = 0;
+  checkAwards(G);
 
   if (goalStatus(G, p).done && !p.finished && G.length !== 'unlimited') { p.finished = true; say(G, `${p.name} has hit every target!`, p); }
   G.receipt = { lines, wb, bill, short };
@@ -323,11 +331,13 @@ function pickWeekend(G, id, option) {
     const effect = w[mine].get(count(mine), G.players.length - count(mine));
     return { id: p.id, option: mine, text: effect.text, changes: applyEffect(G, p, effect) };
   });
+  checkAwards(G);
 }
 
 // Everyone finishes the round, then we look for a winner.
 function endWeek(G) {
   G.weekend = null;
+  checkAwards(G, true);
   if (G.length === 'unlimited') { startWeek(G); return; }
   G.players.forEach(p => { if (goalStatus(G, p).done) p.finished = true; });
   const finished = G.players.filter(p => p.finished);
@@ -386,6 +396,7 @@ function travel(G, to) {
   p.hours -= hours;
   p.loc = to;
   p.stats.trips++;
+  if (!p.been.includes(to)) { p.been = [...p.been, to]; checkAwards(G); }
   return true;
 }
 
@@ -432,6 +443,9 @@ function wageFor(G, p, jobId) {
   if (jobId === 'gig' && isActive(G, 'surge')) wage *= 1.6;
   return Math.round(wage * G.economy.pay * 100) / 100;
 }
+
+// What a raise is worth right now. p.raiseHours counts the hours worked in this job since the last raise.
+const raiseNow = G => (G.week > LENGTHS[G.length].half ? RAISE.late : RAISE.early);
 
 const seatsLeft = (G, jobId) => JOBS[jobId].seats - G.players.filter(p => p.job === jobId).length;
 const expIn = (p, jobs) => jobs.reduce((s, j) => s + (p.exp[j] || 0), 0);
@@ -540,6 +554,7 @@ function doAction(G, id) {
   p.cash -= action.cost;
   const message = action.run();
   p.hours -= action.hours;
+  checkAwards(G);
   return message;
 }
 
@@ -553,12 +568,12 @@ function addWork(G, p, add) {
     shift(p.job, `Work a shift as ${job.name.toLowerCase()}`, remote ? ', in pyjamas' : '');
   }
   if (p.job !== 'gig' && p.loc === job.loc) {
-    const due = p.raiseHours >= 60;
-    add('raise', 'Work', 'Ask for a raise', `${Math.round(coachOf(p).odds * 100)}% chance of +$${coachOf(p).raise}/h. Up to +$${RAISE.raise * RAISE.most}/h per job.`, 1, 0, () => {
-      if (rand() < coachOf(p).odds) { p.raise += coachOf(p).raise; p.raiseHours = 0; return `+$${coachOf(p).raise} an hour! You practised in the mirror.`; }
-      p.raiseHours = 30;
-      return '"Not this quarter." You got a branded mug.';
-    }, p.raise >= RAISE.raise * RAISE.most ? 'They are out of raises' : due ? '' : `Work ${60 - p.raiseHours} more hours here first`);
+    const offer = raiseNow(G), wait = RAISE.workFirst - p.raiseHours;
+    add('raise', 'Work', 'Ask for a raise', `Every raise takes ${RAISE.workFirst} hours of work here. If they say no, keep your hours and ask again next week.`, offer.hours, 0, () => {
+      if (rand() >= RAISE.works) { p.did.refused = 1; return `${pick(RAISE.no)} Ask again next week.`; }
+      p.raise += offer.pay; p.stats.raises++; p.raiseHours = 0;
+      return `They said yes! +$${offer.pay} an hour.`;
+    }, p.raise >= RAISE.most ? 'They are out of raises' : wait > 0 ? `Work ${wait} more hours here first` : p.did.refused ? 'They said no. Ask again next week' : '', `+$${offer.pay}/h`);
   }
   if (p.loc === 'home') shift('gig', 'Drive for Uber', ' on average, tips vary');
 }
@@ -590,13 +605,18 @@ function funGain(p, id) {
   return base + (id === 'workout' && p.subs.gym ? 2 : 0);
 }
 
+// The movie on one screen this week.
+const filmOf = (G, id) => { const screens = Object.keys(FUN).filter(x => FUN[x].film); return FILMS[(G.week * screens.length + screens.indexOf(id)) % FILMS.length]; };
+
 function addFun(G, p, add) {
   Object.entries(FUN).filter(([, f]) => f.loc === p.loc).forEach(([id, f]) => {
     const gain = funGain(p, id);
     const cost = id === 'workout' && p.subs.gym ? 0 : todays(G, f.cost);
-    add(`fun:${id}`, f.group || (p.loc === 'rec' ? 'Get moving' : 'Look after yourself'), f.name, gain ? 'Works less each time this week.' : 'Enough of that for one week.', f.hours, cost, () => {
+    const show = f.film ? `${f.films ? `${f.films} movies, starting with ` : ''}"${filmOf(G, id)}". ` : '';
+    add(`fun:${id}`, f.group || (p.loc === 'rec' ? 'Get moving' : f.film ? 'Now showing' : 'Look after yourself'), f.name, `${show}${!gain ? 'Enough of that for one week.' : f.gains.length > 1 ? 'Works less each time this week.' : 'Once a week.'}`, f.hours, cost, () => {
       p.wb = clamp(p.wb + gain, 0, 100);
       p.stats.fun += f.hours;
+      if (f.film) p.stats.movies += f.films || 1;
       p.did[id] = (p.did[id] || 0) + 1;
       return `+${gain} Wellbeing`;
     }, gain ? '' : 'Done for this week', gain ? `+${gain} Wellbeing` : '');
@@ -628,8 +648,22 @@ function addHousing(G, p, add) {
   });
 }
 
+// Snacks: no time at all, but only a couple a week.
+function addTreats(G, p, add) {
+  const full = (p.did.treats || 0) >= TREATS_A_WEEK ? 'You are full. Come back next week' : '';
+  Object.entries(TREATS).forEach(([id, t]) => add(`treat:${id}`, 'Menu', t.name, t.blurb, 0, todays(G, t.price), () => {
+    p.did.treats = (p.did.treats || 0) + 1;
+    p.did[`ate:${id}`] = 1;
+    p.wb = clamp(p.wb + (t.wb || 0), 0, 100);
+    p.hours += t.hours || 0;
+    return t.hours ? `+${t.hours} hour. Everything is louder.` : `+${t.wb} Wellbeing`;
+  }, p.did[`ate:${id}`] ? 'You had one this week' : full, t.hours ? `+${t.hours} h` : `+${t.wb} Wellbeing`));
+}
+
 function addMeals(G, p, add) {
+  addTreats(G, p, add);
   add('meals', 'Food', 'A week of Tim Snortons meals', `Feeds you for one week. Usually costs more than groceries, but takes no time. You have ${p.food} week${p.food === 1 ? '' : 's'} of food.`, 0, todays(G, FOOD.tims), () => { p.food++; return 'Soup, bagel, repeat. You are fed for a week.'; }, noRoom(p, 1));
+  add('mealbox', 'Food', `${MEAL_BOX.weeks} weeks of meals to go`, 'A tower of soup in paper bags. A bit cheaper per week, but it needs a fridge.', 0, todays(G, MEAL_BOX.price), () => { p.food += MEAL_BOX.weeks; return 'You carry it home like a newborn.'; }, noRoom(p, MEAL_BOX.weeks));
 }
 
 const LOCKED_JOBS = 'Jobs you can\'t get yet';
@@ -821,6 +855,7 @@ function commitCrime(G, p, i, style) {
 
 function addBank(G, p, add) {
   addStocks(G, p, add);
+  addPapers(G, p, add);
   if (p.debt > 0) {
     const pay = Math.min(p.debt, Math.floor(p.cash));
     add('paydebt', 'Credit card', `Pay ${cash$(pay)} off your card`, `You owe ${cash$(p.debt)} at ${(interestRate(G, p) * 100).toFixed(1)}% a week.`, 0, pay, () => { p.debt = Math.max(0, p.debt - pay); return p.debt ? `Still owe ${cash$(p.debt)}` : 'Debt free! Briefly.'; }, pay < 1 ? 'Not enough cash' : '');
@@ -863,7 +898,7 @@ function nextTip(G, p) {
   if (!p.items.safe && p.cash > 1200) return { loc: 'tech', text: `That is a lot of cash to leave lying around. A safe from ${LOCATIONS.tech.name} stops robbers.` };
   if (p.shifts < 4) return { loc: p.job === 'gig' ? 'home' : job.loc, text: p.job === 'gig' ? 'Earn some money: drive for Uber from home.' : `Earn some money: work a shift as ${job.name.toLowerCase()}.` };
   if (p.cash > 1500) return { loc: 'bank', text: 'You have spare cash. Investing it can grow your Money goal. The index fund is the calm choice.' };
-  if (short('wellbeing')) return { loc: 'rec', text: 'Good week. Spend the rest of it on your Wellbeing.' };
+  if (short('wellbeing')) return { loc: 'rec', text: `Good week. Spend the rest of it on your Wellbeing, at ${LOCATIONS.rec.name} or ${LOCATIONS.cinema.name}.` };
   return { loc: null, text: 'Good week. Do whatever you like, then end it.' };
 }
 

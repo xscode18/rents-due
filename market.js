@@ -1,4 +1,5 @@
 // RENT'S DUE: the stock market. Prices move once a week, and some tips are better than others.
+const wildCoin = id => !!STOCKS[id].coin && !STOCKS[id].calm;
 const HISTORY = 12; // weeks shown in the little charts
 
 const newMarket = length => Object.fromEntries(listFor({ length }, STOCKS).map(([id, { price }]) => [id, { price, last: price, history: [price], buyers: [], sellers: [] }]));
@@ -24,43 +25,48 @@ function moveEconomy(G) {
 const economyHint = G => (G.economy.mood === 'steady' && G.economy.left === 1 ? ECONOMY[G.economy.next].hint : '');
 
 // ---------- newspapers ----------
-// Stories are things that really happen next week. A better paper is more likely to get the direction right.
-function needStories(G, count) {
-  const taken = [...G.gossip, ...G.stories].map(s => s.stock);
-  const free = shuffle(Object.keys(G.market).filter(id => id !== 'index' && !taken.includes(id)));
-  while (G.stories.length < count && free.length) G.stories.push({ stock: free.pop(), up: rand() < 0.5, luck: rand(), line: Math.floor(rand() * 2) });
-}
-function drawStories(G) {
-  G.stories = [];
-  needStories(G, Math.max(...G.players.map(p => (p.tiers.news ? tierOf(p, 'news').tips : 0))));
-}
-// What this player's own paper says about next week.
-function paperTips(G, p) {
-  const paper = tierOf(p, 'news');
-  if (!paper) return [];
-  return G.stories.slice(0, paper.tips).map(s => {
-    const right = s.luck < paper.right, up = s.up === right;
-    return { stock: s.stock, up, right, text: `${NEWS[s.stock][up ? 'up' : 'down'][s.line]} It ${paper.tone} go ${up ? 'up' : 'down'}.` };
+// A paper warns its reader in time to get out of part of a drop. Paid once a week, for everything they own that fell.
+function paperPays(G) {
+  if (G.week === 1) return;
+  G.players.forEach(p => {
+    const paper = tierOf(p, 'news');
+    p.paperBack = 0;
+    if (!paper) return;
+    const lost = Object.entries(G.market).reduce((sum, [id, s]) => sum + (p.shares[id] || 0) * Math.max(0, s.last - s.price), 0);
+    p.paperBack = Math.min(paper.cap, Math.round(lost * paper.back));
+    if (!p.paperBack) return;
+    p.cash += p.paperBack;
+    G.notices.push(`${paper.name} saved ${p.name} ${cash$(p.paperBack)} when prices fell.`);
   });
 }
+// The papers on sale at the bank.
+function addPapers(G, p, add) {
+  listFor(G, OFFERS.news.tiers).forEach(([at, paper]) => {
+    const tier = Number(at) + 1, price = todays(G, paper.price), old = tierOf(p, 'news');
+    add(`paper:${tier}`, PAPERS, paper.name, `${paper.pitch} ${paperGives(paper)} ${cash$(price)} a week.`, 0, price, () => {
+      p.tiers.news = tier;
+      p.did['paid:news'] = 1;
+      return old ? `You swap ${old.name} for ${paper.name}.` : `You now read ${paper.name}. On paper, like a detective.`;
+    }, p.tiers.news === tier ? 'You read this one' : '');
+  });
+  addTierCancels(G, p, add, ['news'], PAPERS);
+}
+const PAPERS = 'Newspapers';
+const paperGives = paper => `Gives back ${Math.round(paper.back * 100)}% of what you lose when a price drops, up to ${cash$(paper.cap)} a week.`;
 
 // ---------- the prices of shares ----------
 function moveMarkets(G) {
   if (G.week === 1) return;
-  G.players.forEach(p => { p.lastTips = paperTips(G, p).map(({ stock, up, right }) => ({ stock, up, right })); });
   G.heard = G.gossip.map(g => ({ ...g, right: rand() < (g.smart ? GOSSIP.smart : GOSSIP.silly) }));
   Object.entries(G.market).forEach(([id, s]) => {
     const info = STOCKS[id];
     const talk = G.heard.find(g => g.stock === id);
     const push = !talk || (!talk.right && !talk.smart) ? 0 : between(...(talk.right ? GOSSIP.move : GOSSIP.flop)) * (talk.up === talk.right ? 1 : -1);
-    const story = G.stories.find(x => x.stock === id);
-    const crowded = 1 + G.players.reduce((sum, p) => sum + held(G, p, id), 0) / PAPER.pricedIn; // a tip everyone acts on is worth less
-    const scoop = story ? between(...PAPER.move) * (story.up ? 1 : -1) / crowded : 0;
-    const surprise = !talk && !story && rand() < info.jump ? between(...JUMP) * (rand() < 0.5 ? 1 : -1) : 0;
-    const crowd = id === 'crypto' ? (s.buyers.length > 1 ? 0.08 : 0) - (s.sellers.length > 1 ? 0.08 : 0) : 0;
+    const surprise = !talk && rand() < info.jump ? between(...JUMP) * (rand() < 0.5 ? 1 : -1) : 0;
+    const crowd = wildCoin(id) ? (s.buyers.length > 1 ? CROWD : 0) - (s.sellers.length > 1 ? CROWD : 0) : 0;
     s.last = s.price;
     // When a tip moves the price, the usual wobble is small so you can tell.
-    s.price = Math.max(info.price * 0.05, s.price * (1 + info.drift + ECONOMY[G.economy.mood].shares + between(-info.swing, info.swing) * (push || scoop ? 0.3 : 1) + push + scoop + surprise + crowd));
+    s.price = Math.max(info.price * 0.05, s.price * (1 + info.drift + ECONOMY[G.economy.mood].shares + between(-info.swing, info.swing) * (push ? 0.3 : 1) + push + surprise + crowd));
     s.buyers = [];
     s.sellers = [];
   });
@@ -72,7 +78,7 @@ function recordPrices(G) {
 
 function drawGossip(G) {
   const count = Math.floor(between(0, 3)); // none, one or two
-  G.gossip = shuffle(Object.keys(G.market).filter(id => id !== 'index')).slice(0, count)
+  G.gossip = shuffle(Object.keys(G.market).filter(id => NEWS[id])).slice(0, count)
     .map(stock => {
       const way = rand() < 0.5 ? 'up' : 'down', smart = rand() < 0.5;
       return { stock, up: way === 'up', smart, text: smart ? pick(NEWS[stock][way]) : pick(GOSSIP[way]).replace('{x}', STOCKS[stock].name) };
@@ -86,11 +92,14 @@ function addStocks(G, p, add) {
   Object.entries(G.market).forEach(([id, s]) => {
     const { name } = STOCKS[id], mine = p.shares[id] || 0, most = Math.floor(spare / s.price);
     const worthless = n => Math.floor(n * s.price + 1e-6) < 1;
-    const count = n => `${n.toLocaleString('en-CA')} ${STOCKS[id].coin ? 'coin' : 'share'}${n === 1 ? '' : 's'}${STOCKS[id].coin ? '' : ` of ${name}`}`;
+    const count = n => `${n.toLocaleString('en-CA')} ${STOCKS[id].coin ? 'coin' : 'share'}${n === 1 ? '' : 's'} of ${name}`;
     // Buying rounds up and selling rounds down, so trading back and forth never makes free money.
     const cost = n => Math.ceil(n * s.price - 1e-6);
-    const buy = n => () => { p.shares[id] = (p.shares[id] || 0) + n; mark(s.buyers, p.id); return `Bought ${count(n)}`; };
-    const sell = n => () => { const got = Math.floor(n * s.price + 1e-6); p.cash += got; p.shares[id] = mine - n; mark(s.sellers, p.id); return `Sold ${count(n)} for ${cash$(got)}`; };
+    const buy = n => () => { if (!mine || p.paid[id] !== undefined) p.paid[id] = (mine ? p.paid[id] : 0) + cost(n); p.shares[id] = mine + n; mark(s.buyers, p.id); return `Bought ${count(n)}`; };
+    const sell = n => () => { const got = Math.floor(n * s.price + 1e-6), was = p.paid[id]; p.cash += got;
+      // Selling part of a pile uses up the same part of what it cost.
+      if (was !== undefined) { p.sale = { id, profit: Math.round(got - was * n / mine) }; p.stats.profit += p.sale.profit; p.paid[id] = was * (1 - n / mine); }
+      p.shares[id] = mine - n; mark(s.sellers, p.id); return `Sold ${count(n)} for ${cash$(got)}`; };
     add(`buy:${id}`, MARKET, 'Buy 1', '', 0, cost(1), buy(1));
     add(`buyten:${id}`, MARKET, 'Buy 10', '', 0, cost(10), buy(10));
     add(`buyall:${id}`, MARKET, most ? `Buy ${most.toLocaleString('en-CA')}` : 'Buy max', `Leaves you ${cash$(RULES.keepBack)} for rent and food.`, 0, cost(most), buy(most), most ? '' : 'Not enough cash to spare');

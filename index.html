@@ -6,7 +6,10 @@
   <title>Rent's Due</title>
   <meta name="description" content="A hot-seat race through modern adult life.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2300838A'/><path d='M6 16 16 7l10 9v10H6z' fill='%23F6A04D' stroke='%231F2A44' stroke-width='2'/></svg>">
+  <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="map.css">
+  <link rel="stylesheet" href="retro.css">
 </head>
 <body>
   <div id="game" hidden>
@@ -18,15 +21,18 @@
   </div>
   <div id="screen" class="on poster"><p class="loading">Moving in...</p></div>
   <div id="toast" role="status" aria-live="polite"></div>
+  <div id="wins" role="status" aria-live="polite"></div>
   <script src="data.js"></script>
   <script src="game.js"></script>
   <script src="market.js"></script>
   <script src="offers.js"></script>
+  <script src="awards.js"></script>
   <script src="ai.js"></script>
   <script src="art.js"></script>
   <script src="pictures.js"></script>
   <script src="people.js"></script>
   <script src="town.js"></script>
+  <script src="frames.js"></script>
   <script src="rooms.js"></script>
   <script src="fx.js"></script>
   <script src="sound.js"></script>

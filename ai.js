@@ -59,6 +59,7 @@ function aiWant(G, p) {
   if (!p.items.safe && p.cash > 1100 + saving && G.week < 11 * scaleOf(p)) wants.push(['tech', 'item:safe']);
   if (G.length !== 'medium') wants.push(...aiLuxury(G, p, saving));
   if (G.length === 'unlimited') wants.push(...aiTreasure(G, p));
+  wants.push(...aiAwards(G, p, saving));
   const ride = aiRide(G, p, saving);
   if (ride) wants.push(['rides', `ride:${ride}`]);
   wants.push(...aiInvest(G, p, saving));
@@ -67,7 +68,7 @@ function aiWant(G, p) {
   if (course && p.studies < (p.cash < 250 ? 2 : 4)) wants.push(course);
   if (short('career') && p.network < maxNetwork(p) && !p.did.network && s.pct.career > 0.6) wants.push(['jobs', 'network']);
   const work = p.job === 'gig' ? ['home', 'work:gig'] : [JOBS[p.job].remote && p.items.laptop ? 'home' : JOBS[p.job].loc, `work:${p.job}`];
-  if (p.raiseHours >= 60 && p.raise < 6 && p.loc === JOBS[p.job].loc) wants.push([p.loc, 'raise']);
+  if (p.raiseHours >= RAISE.workFirst && p.raise < RAISE.most && p.loc === JOBS[p.job].loc) wants.push([p.loc, 'raise']);
   if (perk(p) === 'hustle' && p.hustle < 5) wants.push(['home', 'hustle']);
   if (p.shifts < 5) wants.push(work);
   if (course && p.studies < 5) wants.push(course);
@@ -97,15 +98,14 @@ function aiRide(G, p, saving) {
 function aiInvest(G, p, saving) {
   const wants = [];
   if (G.length === 'unlimited' && aiTreasure(G, p).length) return wants; // saving up for something silly
-  const paper = paperTips(G, p), tips = [...G.gossip.filter(g => g.smart), ...paper];
+  const tips = G.gossip.filter(g => g.smart);
   const bad = tips.find(g => !g.up && held(G, p, g.stock) > 200);
   if (bad) wants.push(['bank', `sell:${bad.stock}`]);
   if (p.cash < 2000 + saving) return wants;
   const good = G.gossip.find(g => g.up);
   // The best calm share that a whole pile of spare cash can buy.
   const calm = Object.keys(G.market).filter(id => STOCKS[id].risk === 'Low risk' && !tips.some(g => g.stock === id && !g.up) && G.market[id].price < (p.cash - RULES.keepBack) / 2).sort((a, b) => STOCKS[b].drift - STOCKS[a].drift);
-  const scoop = paper.find(g => g.up && G.market[g.stock].price < (p.cash - RULES.keepBack) / 2);
-  wants.push(['bank', `buyall:${scoop ? scoop.stock : good && perk(p) === 'hustle' && G.length === 'medium' ? good.stock : calm[0]}`]);
+  wants.push(['bank', `buyall:${good && perk(p) === 'hustle' && G.length === 'medium' ? good.stock : calm[0]}`]);
   return wants;
 }
 
@@ -134,6 +134,15 @@ function aiLuxury(G, p, saving) {
   if (!p.items.robotvac && p.cash > 1900 + saving && G.week < 34) wants.push(['tech', 'item:robotvac']);
   if (p.home === 'room' && p.cash > 1500 + saving) wants.push(['housing', 'move:apt']);
   else if (p.home === 'apt' && p.cash > 3000 + saving && JOBS[p.job].wage >= 55) wants.push(['housing', 'move:condo']);
+  return wants;
+}
+
+// Prizes nobody has won yet that are worth a small detour: things for the home, and movies.
+function aiAwards(G, p, saving) {
+  const open = id => G.awards && !G.awards[id], wants = [];
+  const missing = listFor(G, ITEMS).filter(([id, item]) => !p.items[id] && (!item.needs || p.items[item.needs])).sort((a, b) => a[1].price - b[1].price)[0];
+  if (open('comforts') && missing && p.cash > todays(G, missing[1].price) + 1200 + saving) wants.push([missing[1].shop, `item:${missing[0]}`]);
+  if (open('films') && p.shifts >= 3 && p.wb < 75 && p.cash > 300) ['blockbuster', 'matinee'].filter(id => !p.did[id]).forEach(id => wants.push(['cinema', `fun:${id}`]));
   return wants;
 }
 
@@ -213,7 +222,6 @@ function aiAnswer(G, p, event) {
   if (kind === 'box') return yes(spare > BOXES[tier - 1].price * 5 && rand() < 0.5);
   if (kind === 'cousin') return yes(spare > COUSIN.ask[Math.min(p.cousin, COUSIN.ask.length - 1)] * 5 && rand() < 0.5);
   const offer = OFFERS[id].tiers[tier - 1];
-  if (id === 'news') return yes((p.cash + invested(G, p)) * 0.02 * offer.tips > offer.price);
   if (id === 'card') return yes(p.debt > 300 && spare > offer.price * 10);
   return yes(spare > offer.price * (OFFERS[id].once ? 3 : 10) && (id !== 'insurance' || rand() < 0.5));
 }

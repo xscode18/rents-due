@@ -104,7 +104,11 @@ function dome(x, y, z, r, h, colour) {
   return `<path d="${d}" fill="${colour}"/><path d="${d}" fill="url(#round)"/>`;
 }
 // A soft shadow on the ground, thrown to the right.
-const shadow = (x, y, w, d, h) => { const a = h * 0.42, b = h * 0.34; return quad([[x, y + d], [x + w, y + d], [x + w + a, y + d - b], [x + w + a, y - b], [x + a, y - b], [x, y]], SHADE, 'opacity=".22"'); };
+// In the town they are collected instead, so they can be softened and fall down and to the right.
+let casting = null;
+const cast = svg => { casting.push(svg); return ''; };
+const castBox = (x, y, w, d, h) => { const s = h * 0.62, t = h * 0.1; return cast(quad([[x, y], [x + w, y], [x + w + s, y + t], [x + w + s, y + d + t], [x + s, y + d + t], [x, y + d]], '#000')); };
+const shadow = (x, y, w, d, h) => { if (casting) return castBox(x, y, w, d, h); const a = h * 0.42, b = h * 0.34; return quad([[x, y + d], [x + w, y + d], [x + w + a, y + d - b], [x + w + a, y - b], [x + a, y - b], [x, y]], SHADE, 'opacity=".22"'); };
 const blob = (x, y, r) => { const [cx, cy] = P(x, y); return `<ellipse cx="${cx + r * 0.35}" cy="${cy}" rx="${num(r * 1.35)}" ry="${num(r * 0.6)}" fill="${INK}" opacity=".2"/>`; };
 
 // ---------- flat pieces for decals ----------
@@ -128,7 +132,8 @@ const tree = (x, y, s = 1, kind = 0) => {
     ? [[0, 17, 15], [-11, 14, 15], [-22, 10, 15]].map(([dy, w, h]) => shape(`M${-w} ${dy - 6}Q0 ${dy} ${w} ${dy - 6}L0 ${dy - 6 - h - 5}Z`, leaf) + shape(`M0 ${dy - 3}Q${w * 0.6} ${dy - 3.500} ${w} ${dy - 6}L0 ${dy - 11 - h}Z`, INK, 'opacity=".16"')).join('')
     : dot(0, -26, 16, tint(leaf, -0.18)) + dot(-9, -21, 11, leaf) + dot(9, -20, 10.5, tint(leaf, -0.12)) + dot(-3, -31, 12, tint(leaf, 0.1)) + dot(-7, -34, 6, tint(leaf, 0.3), 'opacity=".7"');
   hide(`<g transform="translate(${cx} ${cy}) scale(${s})">${rect(-2.2, -14, 4.4, 14, '#000')}${blackened(body)}</g>`);
-  return `<g transform="translate(${cx} ${cy}) scale(${s})"><ellipse cx="7" cy="0" rx="17" ry="6.500" fill="${INK}" opacity=".2"/>${rect(-2.2, -14, 4.4, 14, '#8A5A3B', 1)}${body}</g>`;
+  if (casting) cast(`<ellipse cx="${cx + 17 * s}" cy="${cy + 8 * s}" rx="${20 * s}" ry="${8 * s}"/><ellipse cx="${cx}" cy="${cy}" rx="${7 * s}" ry="${3.500 * s}"/>`);
+  return `<g transform="translate(${cx} ${cy}) scale(${s})">${casting ? '' : `<ellipse cx="7" cy="0" rx="17" ry="6.500" fill="${INK}" opacity=".2"/>`}${rect(-2.2, -14, 4.4, 14, '#8A5A3B', 1)}${body}</g>`;
 };
 const bush = (x, y, s = 1, c = '#6FA35C') => { const [cx, cy] = P(x, y); return `<g transform="translate(${cx} ${cy}) scale(${s})"><ellipse cx="3" cy="0" rx="11" ry="4" fill="${INK}" opacity=".18"/>${dot(-5, -5, 5.5, c)}${dot(4, -5, 5, tint(c, -0.12))}${dot(0, -8, 5.5, tint(c, 0.16))}</g>`; };
 // A little car, pointing along x or y.
@@ -150,6 +155,29 @@ const badge = (c, size = 28) => `<svg class="badge" width="${size}" height="${si
 const mapFigure = p => `<ellipse cx="5" cy="2" rx="21" ry="8.500" fill="${SHADE}" opacity=".35"/><ellipse cx="2" cy="0" rx="17" ry="7" fill="${COLOURS[p.colour].hex}" stroke="${WHITE}" stroke-width="2.500"/><g transform="translate(-21.600 -84) scale(.36)">${person240(p.char, outfitOf(p), 'map')}</g><g transform="translate(0 -90) scale(.5)">${marker(p.colour)}</g>`;
 
 // ---------- icons ----------
+// The map screen's own set: rounded, filled shapes with one line weight. cut = lines carved out of the shape, ink = lines drawn.
+const TOYS = {
+  money: '<circle cx="12" cy="12" r="10"/><path class="cut" d="M15 8.600c-1.200-1.400-5.700-1.500-5.700 1s5.700 1.700 5.700 4.200-4.800 2.500-6.200.9M12 5.800v12.400"/>',
+  cash: '<rect x="1.500" y="5" width="21" height="14" rx="4"/><circle class="cut" cx="12" cy="12" r="3"/><path class="cut" d="M5.500 12h.1M18.400 12h.1"/>',
+  career: '<rect x="2" y="7" width="20" height="14" rx="4"/><path class="ink" d="M8.500 7V5a1.500 1.500 0 0 1 1.500-1.500h4A1.500 1.500 0 0 1 15.500 5v2"/><path class="cut" d="M2.500 13h19M12 12v2.500"/>',
+  education: '<path d="M12 3.500 1.500 9 12 14.500 22.500 9z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M5.500 13.500V18c3.500 3.200 9.500 3.200 13 0v-4.500L12 17z"/><path class="ink" d="M21.500 9.500V16"/>',
+  wellbeing: '<path d="M12 21C3.500 15 1.500 11 1.500 8a5.700 5.700 0 0 1 10.500-3A5.700 5.700 0 0 1 22.500 8c0 3-2 7-10.500 13z"/><path class="cut" d="M6 8.500A2.500 2.500 0 0 1 8 6.200"/>',
+  bills: '<path d="M4.500 4.500a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v17l-2.600-1.800-2.400 1.800-2.500-1.800-2.500 1.800-2.400-1.800-2.600 1.800z"/><path class="cut" d="M8.500 8h7M8.500 12.500h7"/>',
+  food: '<path d="M12 8c-5.500-3.800-10 0-8.800 6C4.200 19 8 22.500 12 20.800c4 1.700 7.800-1.800 8.800-6.800C22 8 17.500 4.200 12 8z"/><path class="ink" d="M12 7c0-2.600 1.200-4.300 3.500-5"/><path class="cut" d="M7 12.500c0-1.500.8-2.500 2-2.800"/>',
+  clothes: '<path d="M8 3 2 6.500l2.500 5L7 10.500V20a1.500 1.500 0 0 0 1.500 1.500h7A1.500 1.500 0 0 0 17 20v-9.500l2.500 1 2.500-5L16 3c-1.200 2.800-6.800 2.800-8 0z" stroke="currentColor" stroke-width="1.500" stroke-linejoin="round"/>',
+  ride: '<path class="ink" d="M5.500 16.500 9 9h6l3.500 7.500M9 9l4.500 7.500h-8M7.500 7H10M15 9l-1-3.500h3"/><circle cx="5.500" cy="16.500" r="4"/><circle cx="18.500" cy="16.500" r="4"/><path class="cut" d="M5.500 16.500h.1M18.500 16.500h.1"/>',
+  chart: '<rect x="2" y="13" width="5.500" height="8.500" rx="2"/><rect x="9.200" y="8" width="5.500" height="13.500" rx="2"/><rect x="16.500" y="2.500" width="5.500" height="19" rx="2"/>',
+  card: '<rect x="1.500" y="4.500" width="21" height="15" rx="4"/><path class="cut" d="M2 10h20M6 15.200h4"/>',
+  bulb: '<path d="M12 2a7.500 7.500 0 0 0-4.500 13.500c.8.700 1 1.500 1 2.500h7c0-1 .2-1.800 1-2.500A7.500 7.500 0 0 0 12 2z"/><path class="ink" d="M9.500 21.500h5"/>',
+  sound: '<path d="M3 9.500a1.500 1.500 0 0 1 1.500-1.500H8l5-4v16l-5-4H4.500A1.500 1.500 0 0 1 3 14.500z" stroke="currentColor" stroke-width="1.500" stroke-linejoin="round"/><path class="ink" d="M16.500 9c1.600 1.800 1.600 4.200 0 6M19.500 6.500c3 3.200 3 7.800 0 11"/>',
+  mute: '<path d="M3 9.500a1.500 1.500 0 0 1 1.500-1.500H8l5-4v16l-5-4H4.500A1.500 1.500 0 0 1 3 14.500z" stroke="currentColor" stroke-width="1.500" stroke-linejoin="round"/><path class="ink" d="m17 9.500 5 5M22 9.500l-5 5"/>',
+  close: '<path class="ink" d="m6 6 12 12M18 6 6 18" style="stroke-width:3.500"/>',
+  trophy: '<path d="M6.500 2.500h11V9a5.500 5.500 0 0 1-11 0z"/><path class="ink" d="M6.500 4.500H3V6a4 4 0 0 0 4 4M17.500 4.500H21V6a4 4 0 0 1-4 4M12 14v5"/><rect x="6.500" y="18" width="11" height="4" rx="1"/>',
+  film: '<rect x="2" y="9" width="20" height="12.500" rx="2"/><path d="M2.300 7.500 20.500 2.300l1 3.400L3.300 10z"/><path class="cut" d="m8.500 5.800 2 2.500M14.500 4l2 2.500M10 13l4.500 2.300L10 17.600z"/>',
+  home: '<path d="M12 2.500 1.500 11.500h3V21a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-9.500h3z" stroke="currentColor" stroke-width="1.500" stroke-linejoin="round"/><path class="cut" d="M10 21v-6h4v6"/>',
+  place: '<path d="M12 1.500a7.500 7.500 0 0 0-7.500 7.500c0 5.500 7.500 13.500 7.500 13.500s7.500-8 7.500-13.500A7.500 7.500 0 0 0 12 1.500z"/><circle class="cut" cx="12" cy="9" r="2.300"/>',
+};
+const toy = name => `<svg class="toy" viewBox="0 0 24 24" aria-hidden="true">${TOYS[name]}</svg>`;
 const ICONS = {
   money: '<circle cx="12" cy="12" r="9"/><path d="M15 8.5c-1-1.300-5.500-1.500-5.500 1s5.500 1.500 5.500 4-4.800 2.400-6 .9M12 5.500v13"/>',
   career: '<path d="M3 8h18v11H3zM8.500 8V5h7v3M3 13h18"/>',

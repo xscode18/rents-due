@@ -1,0 +1,130 @@
+/* RENT'S DUE: old-console edges. frames.js draws the frames, this file decides which one goes where.
+   It is loaded last, so it has the final say on every border, corner and raised edge. A frame sits outside its box and never moves what is inside. */
+:root {
+  /* small coloured things have no picture: a lit and a dark edge, with one dot missing from each corner */
+  --bevel: inset 2px 2px 0 rgba(255, 255, 255, .38), inset -2px -2px 0 rgba(20, 20, 50, .3);
+  --groove: inset 2px 2px 0 rgba(30, 25, 60, .42), inset -2px -2px 0 rgba(255, 255, 255, .55);
+  --notch: polygon(0 2px, 2px 2px, 2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px)); }
+
+/* ---------- big windows ---------- */
+#panel, .paper, .note, .weekend, .helpcards section, .seat, table, .trophies { border: 0 solid; border-image: var(--window-navy); border-radius: 0; }
+#panel { box-shadow: 0 14px 34px rgba(16, 23, 74, .45); }
+.helpcards .art { border-radius: 0; }
+.seat { background: linear-gradient(var(--c, var(--edge)) 0 12px, var(--white) 0); border-image: var(--window-navy); padding-top: 23px; }
+.seat.empty { background: rgba(255, 255, 255, .5); border-image: var(--sheet-white); }
+.receipt { border-radius: 0; box-shadow: inset 0 4px 0 var(--navy), inset 4px 0 0 var(--navy), inset -4px 0 0 var(--navy), inset 0 6px 0 var(--edge), inset 6px 0 0 var(--edge), inset -6px 0 0 var(--edge); }
+.certificate { border-image: var(--window-gold); border-radius: 0; }
+
+/* ---------- pieces floating over the map ---------- */
+.tray, .plaque, .card, .rumour, #tip, #caption { border: 0 solid; border-image: var(--piece-cream); }
+.card.now, #hud .end { border: 0 solid; border-image: var(--piece-amber); }
+.card.now { box-shadow: var(--piece); }
+.iconbtn { box-shadow: var(--drop); }
+.iconbtn:active { box-shadow: none; border-image: var(--pressed-cream); }
+#hud .end, #hud .end:active { box-shadow: var(--drop); }
+#hud .end:active { border-image: var(--pressed-amber); box-shadow: none; }
+.fact { background: var(--cream-deep); box-shadow: inset 0 0 0 2px var(--panel-edge), inset 2px 2px 0 var(--panel-shine), inset -2px -2px 0 var(--panel-lip); clip-path: var(--notch); }
+.fact.bad { box-shadow: inset 0 0 0 2px var(--alarm); }
+#tip button { border-radius: 0; box-shadow: var(--bevel); clip-path: var(--notch); }
+#tip::after { bottom: -16px; border-top-color: var(--frame); }
+@media (max-width: 1500px), (max-height: 820px) { #tip::after { display: none; } } /* the tray is too close to leave space for the pointer */
+
+/* ---------- buttons: raised until you press them ---------- */
+.btn, .action, .trade, .wager button, .lengths button, .tabs button, .switch, .key, .char button, .life button, .heist { border: 0 solid; border-radius: 0; box-shadow: none; border-image: var(--tile-white); }
+.btn { margin-bottom: 7px; }
+.btn.big, .next .gold, .life button { border-image: var(--tile-amber); }
+.trade.buy { border-image: var(--tile-blue); }
+.heist { border-image: var(--tile-green); } .heist.risky { border-image: var(--tile-red); }
+.action:hover:not(:disabled), .trade:hover:not(:disabled), .wager button:hover, .heist:hover:not(:disabled), .lengths button:hover:not([aria-pressed=true]), .key:hover, .char button:hover, .life button:hover { box-shadow: none; border-image: var(--tile-amber); }
+.wager [aria-pressed=true], .lengths [aria-pressed=true], .tabs button[aria-pressed="true"] { box-shadow: none; border-image: var(--pressed-navy); }
+.btn:active:not(:disabled), .action:active:not(:disabled), .trade:active:not(:disabled), .heist:active:not(:disabled), .wager button:active, .key:active { transform: translateY(2px); box-shadow: none; border-image: var(--pressed-white); }
+.btn.big:active:not(:disabled), .next .gold:active:not(:disabled), .action:active:not(:disabled), .trade:active:not(:disabled), .heist:active:not(:disabled) { border-image: var(--pressed-amber); }
+.action:disabled, .trade:disabled { box-shadow: none; border-image: var(--sheet-white); }
+
+/* The game picks the main button for you on every screen. Only show an outline around it once somebody uses the Tab key. */
+body:not(.tabbing) :is(#game, #screen) button:not(.label):focus-visible { outline: none; }
+
+/* ---------- boxes you only read ---------- */
+.stock, .level, .awards li, .trophies li, .types, .options section, .picks article, summary { border: 0 solid; border-radius: 0; box-shadow: none; border-image: var(--sheet-white); }
+.tips, .nothing, .gives, .life, .done { border: 0 solid; border-radius: 0; border-image: var(--sheet-cream); }
+.done, .trophies .won { border-image: var(--sheet-amber); }
+.win { border: 0 solid; border-image: var(--piece-amber); box-shadow: var(--drop); }
+.stake div { box-shadow: var(--bevel); clip-path: var(--notch); }
+.trophies li > .toy { box-shadow: var(--bevel); clip-path: var(--notch); }
+.picks article { background: linear-gradient(var(--c) 0 10px, var(--sheet) 0); padding-top: 22px; }
+.picks .locked { background: linear-gradient(var(--c) 0 10px, #FFE08A 0); }
+.types button { border-radius: 0; } .types [aria-pressed=true] { box-shadow: var(--bevel); }
+.seat input { border-radius: 0; border-color: transparent; border-image: var(--pressed-white); }
+.colours button { border: 0 solid; border-radius: 0; padding: 4.5px; }
+.colours [aria-pressed=true] { border-image: var(--sheet-navy); border-image-outset: 0; }
+
+/* ---------- pictures of people ---------- */
+.portrait, .face, .face .portrait, .clerk .portrait, .char .portrait, .guest .portrait, .champ .portrait, #hud .face, #hud .face .portrait { border-radius: 0; }
+.face, .clerk .portrait, .char .portrait, .guest .portrait, .champ .portrait { border: 0 solid; border-image: var(--sheet-navy); }
+#hud .face { box-shadow: none; }
+.clerk .portrait { border-image: var(--window-navy); box-shadow: 0 8px 14px rgba(20, 35, 63, .3); }
+.holder .portrait { border: 0 solid; border-image: var(--sheet-navy); border-radius: 0; padding: 5px; background: var(--c); }
+
+/* ---------- what the worker says ---------- */
+.clerk p { border: 0 solid; border-radius: 0; border-image: var(--sheet-navy); }
+/* its pointer: a dark one with a white one on top */
+.clerk p::after { content: ""; position: absolute; left: -12px; top: 50%; margin-top: -11px; border: 11px solid transparent; border-right: 12px solid var(--navy-dark); border-left: 0; }
+.clerk p::before { z-index: 1; left: -7px; margin-top: -8px; border-width: 8px 9px 8px 0; }
+@container (max-width: 370px) {
+  .clerk p::after { left: 50%; top: -12px; margin: 0 0 0 -11px; border: 11px solid transparent; border-bottom: 12px solid var(--navy-dark); border-top: 0; }
+  .clerk p::before { left: 50%; top: -7px; margin: 0 0 0 -8px; border-width: 0 8px 9px; }
+}
+
+/* ---------- the casino table ---------- */
+.reels, .wheel, .hands { border: 0 solid; border-radius: 0; border-image: var(--window-gold); }
+.reels span { border-radius: 0; box-shadow: var(--groove); }
+
+/* ---------- small coloured things ---------- */
+.tags i, .ticker, .chips b, .gearbox em, .heist .gain, kbd, .pick button { border-radius: 0; box-shadow: var(--bevel); clip-path: var(--notch); }
+#tip button:focus-visible, .pick button:focus-visible { clip-path: none; } /* it would hide the keyboard outline */
+.goal > .toy { border-radius: 0; box-shadow: var(--bevel); clip-path: var(--notch); }
+.bar, .goal .bar, .mini .bar, .bar > i, .goal .bar > i, .mini .bar > i { border-radius: 0; }
+.bar { position: relative; }
+.bar::after { content: ""; position: absolute; inset: 0; box-shadow: var(--groove); }
+.ticks i { border-radius: 0; box-shadow: var(--groove); }
+.switch i, .switch i::after { border-radius: 0; } .switch i { box-shadow: var(--groove); } .switch i::after { box-shadow: var(--bevel); }
+
+/* ---------- messages that pop up ---------- */
+#toast p, .profit { border: 0 solid; border-radius: 0; border-image: var(--sheet-leaf); }
+#toast p.bad, .profit.lose { border-image: var(--sheet-brick); }
+#toast p.plain, .profit.even { border-image: var(--sheet-navy); }
+.profit::after { bottom: -12px; }
+
+/* ---------- signs on the map ---------- */
+.label .board, .label .lip, .label .chip rect, .work rect, #does rect { shape-rendering: crispEdges; rx: 0; }
+.label .board { stroke: var(--frame); stroke-width: 2; } .label .lip { stroke: var(--frame); stroke-width: 2; }
+.label .shine { fill: none; stroke: var(--panel-shine); stroke-width: 2; shape-rendering: crispEdges; }
+.label.here .board { stroke: var(--frame); } .label.here .shine { stroke: var(--amber-light); } .label.far .shine { stroke: var(--cream-deep); }
+
+/* ---------- a little more space, so frames next to each other don't touch ---------- */
+#panel { inset: calc(var(--bar) + 12px) calc(var(--side) + 6px) calc(var(--tray) + 34px) calc(var(--gap) + 4px); }
+#top { gap: 16px; } #side { top: calc(var(--bar) + 12px); gap: 20px; }
+.card { column-gap: 13px; }
+.jumps { gap: 16px; margin: 14px 4px 6px; flex-wrap: wrap; }
+.trades { gap: 12px; margin: 6px 3px 5px; }
+.stock, .level { margin-bottom: 15px; }
+.grid { gap: 17px 16px; padding: 4px; }
+.heists { gap: 14px; margin: 10px 4px 6px; }
+.wager { gap: 12px 16px; padding: 0 4px; }
+.tips, .nothing, .gives { margin-inline: 4px; }
+.stock, .level, summary { margin-inline: 4px; }
+.tabs, .next { gap: 14px; }
+.lengths { gap: 16px; } .setup header { margin-bottom: 20px; } .seat label { margin-top: 5px; } .seat .types { margin-top: 1px; }
+.switches { gap: 18px; margin-inline: 4px; } .picks { gap: 22px; padding-inline: 4px; } .picks article { gap: 14px; } .options { padding-inline: 4px; }
+.seats { gap: 24px; padding-inline: 8px; }
+.helpcards { gap: 30px; padding-inline: 8px; }
+.awards { gap: 16px; padding-inline: 4px; } table { margin-bottom: 26px; } tbody tr:last-child > * { border-bottom: 0; }
+.retired > .row { margin-bottom: 24px; }
+.char { column-gap: 16px; margin-top: 16px; }
+.choices { gap: 20px; }
+@media (max-width: 1500px), (max-height: 820px) { #side { top: calc(var(--bar) + 10px); gap: 18px; } }
+@media (max-height: 740px) { #side { gap: 15px; } }
+@media (max-width: 900px) { #panel { inset-inline: 14px; } .over { padding: 8px; } }
+.reels, .wheel, .hands { margin-inline: 22px; margin-top: 16px; }
+@media (max-height: 740px) { .char { margin-top: 11px; } .colours { margin: 8px 0; } }
+.label:focus-visible .board { stroke: var(--amber); stroke-width: 4; } .label.here:focus-visible .board { stroke: var(--cream); }

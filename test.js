@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-['data.js', 'game.js', 'market.js', 'offers.js', 'ai.js', 'pictures.js'].forEach(f => vm.runInThisContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), f));
+['data.js', 'game.js', 'market.js', 'offers.js', 'awards.js', 'ai.js', 'pictures.js'].forEach(f => vm.runInThisContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), f));
 
 const GAMES = Number(process.argv[2]) || 100;
 const ONLY = process.argv[3]; // run one suite, or all of them if left out
@@ -20,6 +20,7 @@ function check(G, where) {
     if (bad) throw new Error(`${where}: ${p.name} has ${bad} = ${p[bad]}`);
     if (!Number.isFinite(netWorth(G, p)) || Object.values(p.shares).some(n => !Number.isInteger(n) || n < 0)) throw new Error(`${where}: ${p.name} has broken shares`);
     if (!(p.owed >= 0 && p.owed <= 24)) throw new Error(`${where}: ${p.name} owes ${p.owed} hours`);
+    if (p.raise > RAISE.most + RAISE.late.pay) throw new Error(`${where}: ${p.name} has too many raises`);
     if (p.wb > 100 || p.food > foodRoom(p) || careerPoints(p) > 100 * scaleOf(p) || eduPoints(p) > 100 * scaleOf(p)) throw new Error(`${where}: ${p.name} over a limit`);
   });
   G.players.forEach(p => OUTFITS.forEach(id => { if (!(p.clothes[id] >= 0 && p.clothes[id] <= CLOTHES[id].weeks)) throw new Error(`${where}: ${p.name} has odd ${id} clothes: ${p.clothes[id]}`); }));
@@ -75,39 +76,64 @@ function tally(title, count, run) {
 function rule(name, ok) { if (!ok) throw new Error(`Rule broken: ${name}`); }
 function checkPopups() {
   const G = newGame([seat('manny', GOAL_SETS.balanced), seat('penny', GOAL_SETS.balanced)], 'medium');
+  G.awards = null; // no surprise prizes while single rules are checked
   const p = current(G), q = G.players.find(x => x !== p);
   const open = (event, cash = 5000) => { G.turn = G.order.indexOf(p.id); Object.assign(p, { cash, debt: 0, did: {} }); G.week = 14; G.event = { result: null, ...event }; G.phase = 'event'; return popup(G); };
-  Object.entries(OFFERS).forEach(([id, offer]) => offer.tiers.filter(tier => !tier.big).forEach((tier, i) => {
+  Object.entries(OFFERS).filter(([, offer]) => !offer.shop).forEach(([id, offer]) => offer.tiers.filter(tier => !tier.big).forEach((tier, i) => {
     const e = open({ kind: 'offer', id, tier: i + 1 });
     rule(`${tier.name} has a picture and says what you get`, PICTURES[e.who] && e.gives && !/undefined|NaN|\{/.test(e.title + e.text + e.gives + e.choices.map(c => c.hint).join()));
     chooseEvent(G, 0);
     rule(`you can take: ${tier.name}`, p.tiers[id] === i + 1 && p.cash === 5000 - tier.price && !p.debt);
-    rule('the first week is not charged twice', !tierBills(G, p).length || id !== 'news');
     p.did = {};
     rule(`the weekly bill is right: ${tier.name}`, offer.once || tierBills(G, p).some(b => b.amount === tier.price));
   }));
-  rule('the first paper comes in week 2 and the best one later', (G.week = 2, bestTier(G, 'news')) === 1 && (G.week = 14, bestTier(G, 'news')) === 4);
-  p.tiers = { news: 0, card: 0, pet: 0, insurance: 0, coach: 0 };
-  open({ kind: 'offer', id: 'news', tier: 4 }, 30);
+  rule('better offers come later', (G.week = 2, bestTier(G, 'pet')) === 1 && (G.week = 14, bestTier(G, 'pet')) === 4);
+  p.tiers = { news: 0, card: 0, pet: 0, insurance: 0 };
+  open({ kind: 'offer', id: 'pet', tier: 4 }, 30);
   chooseEvent(G, 0);
-  rule('what you cannot pay goes on the card', p.cash === 0 && p.debt === 80 && p.tiers.news === 4);
-  rule('subscribers get their tips at once', paperTips(G, p).length === 3 && paperTips(G, q).length === 0);
-  open({ kind: 'offer', id: 'news', tier: 4 }, 0);
-  p.debt = 590;
-  p.tiers.news = 0;
+  rule('what you cannot pay goes on the card', p.cash === 0 && p.debt === 15 && p.tiers.pet === 4);
+  open({ kind: 'offer', id: 'pet', tier: 4 }, 0);
+  Object.assign(p, { debt: 590 }); p.tiers.pet = 0;
   chooseEvent(G, 0);
-  rule('a full card is declined', p.tiers.news === 0 && p.debt === 590);
-  open({ kind: 'offer', id: 'news', tier: 1 });
+  rule('a full card is declined', p.tiers.pet === 0 && p.debt === 590);
+  open({ kind: 'offer', id: 'pet', tier: 1 });
   chooseEvent(G, 1);
-  rule('saying no is free', p.cash === 5000 && !p.tiers.news);
+  rule('saying no is free', p.cash === 5000 && !p.tiers.pet);
 
-  // Papers: the better one is right more often, and a true tip really moves the price that way
-  const hits = {};
-  [1, 4].forEach(level => { hits[level] = 0; for (let i = 0; i < 1500; i++) { p.tiers.news = level; G.gossip = []; drawStories(G); if (paperTips(G, p)[0].right) hits[level]++; } });
-  rule('better papers are right more often', Math.abs(hits[1] / 1500 - 0.62) < 0.05 && Math.abs(hits[4] / 1500 - 0.9) < 0.04);
-  let moved = 0;
-  for (let i = 0; i < 300; i++) { G.market = newMarket('medium'); G.stories = [{ stock: 'goose', up: true, luck: 0, line: 0 }]; moveMarkets(G); if (weekChange(G.market.goose) > 0) moved++; }
-  rule('stories really happen', moved > 240);
+  // Newspapers: sold at the bank, never as a pop-up, and they pay back part of a drop
+  Object.assign(p, { cash: 1000, debt: 0, loc: 'bank', hours: 60, did: {} }); Object.assign(G, { event: null, phase: 'turn', week: 5 });
+  rule('the bank sells four papers in a medium game', actionsHere(G).filter(x => x.id.startsWith('paper:')).length === 4 && !openOffers(G, p).includes('news'));
+  doAction(G, 'paper:3');
+  rule('buying a paper costs a week and is billed after that', p.tiers.news === 3 && p.cash === 965 && !tierBills(G, p).length && (p.did = {}, tierBills(G, p)[0].amount) === 35);
+  p.shares = { goose: 100 };
+  Object.assign(G.market.goose, { last: 12, price: 10 });
+  paperPays(G);
+  rule('a paper pays back its share of a drop', p.cash === 965 + 80 && p.paperBack === 80);
+  p.shares = { goose: 100000 }; paperPays(G);
+  rule('a paper pays no more than its limit', p.paperBack === 600);
+  Object.assign(G.market.goose, { last: 10, price: 12 }); paperPays(G);
+  rule('a paper pays nothing when prices rise', p.paperBack === 0);
+  p.shares = {}; p.tiers.news = 0;
+
+  // Selling: the profit compares with what those very shares cost
+  Object.assign(p, { cash: 5000, shares: {}, paid: {}, sale: null, loc: 'bank', did: {} });
+  G.market.goose.price = 10; doAction(G, 'buyten:goose'); G.market.goose.price = 20; doAction(G, 'buyten:goose');
+  G.market.goose.price = 30; doAction(G, 'half:goose');
+  rule('selling half counts half the cost', p.sale.profit === 150 && p.paid.goose === 150);
+  G.market.goose.price = 5; doAction(G, 'sell:goose');
+  rule('selling at a loss shows the loss', p.sale.profit === -100 && !p.paid.goose);
+  p.shares = {};
+
+  // Coins: hype moves all of them except the calm one
+  const was0 = Object.fromEntries(Object.entries(G.market).map(([id, s]) => [id, s.price]));
+  moveCoins(G, 2);
+  rule('hype moves the wild coins only', G.market.pancake.price === was0.pancake * 2 && G.market.crypto.price === was0.crypto * 2 && G.market.stable.price === was0.stable && G.market.goose.price === was0.goose);
+
+  // Treats: two a week, each once
+  Object.assign(p, { cash: 500, loc: 'tims', hours: 20, wb: 50, did: {} });
+  doAction(G, 'treat:coffee'); doAction(G, 'treat:poutine');
+  rule('treats work twice a week', p.hours === 21 && p.wb === 55 && p.cash === 454 && doAction(G, 'treat:donut') === null);
+  rule('everything on the menu has a picture and a price', Object.values(TREATS).every(x => x.price && x.blurb && (x.wb || x.hours)));
 
   // Dares
   Object.assign(p, { cash: 1000, debt: 0 }); Object.assign(q, { cash: 1000, debt: 0 });
@@ -134,15 +160,13 @@ function checkPopups() {
   Object.assign(p, { taxed: 0, taxFrom: 0 }); p.stats.earned = 3000; G.week = 16; G.turn = G.order.indexOf(p.id); G.bets = [];
   rule('the tax office comes every 8 weeks, once', urgentPopup(G, p).due === 300 && (urgentPopup(G, p) || {}).kind !== 'tax');
 
-  // Pets, insurance and coaches do what they say
-  p.tiers = { news: 0, card: 0, pet: 4, insurance: 0, coach: 0 };
+  // Pets and insurance do what they say
+  p.tiers = { news: 0, card: 0, pet: 4, insurance: 0 };
   const was = rand; rand = () => 0;
   rule('a guard goose keeps robbers away', (p.cash = 2000, !burglary(G, p).length));
   Object.assign(p.tiers, { pet: 0, insurance: 2 }); p.items = {};
   rule('insurance pays back what was stolen', burglary(G, p).length === 2 && p.cash === 2000);
   rand = was;
-  p.tiers.coach = 3;
-  rule('a coach helps with raises', coachOf(p).odds === 0.95 && coachOf(q).odds === 0.65);
   rule('mystery boxes always have something in them', Array.from({ length: 400 }, () => openBox(G, p, 60)).every(x => x.text && x.changes.length === 1));
 
   // Prices and pay
@@ -156,10 +180,83 @@ function checkPopups() {
   Object.values(FRONT_PAGE).forEach(s => rule('front page stories are complete', s.title && s.text.length > 1 && s.weight));
 }
 
+// Raises, awards and the movie theater.
+function checkNewThings() {
+  seed(3);
+  const G = newGame([seat('manny', GOAL_SETS.balanced), seat('penny', GOAL_SETS.balanced)], 'medium');
+  const p = current(G), q = G.players.find(x => x !== p), was = rand;
+  const ask = () => actionsHere(G).find(a => a.id === 'raise');
+  Object.assign(G, { phase: 'turn', awards: null });
+  Object.assign(p, { job: 'barista', loc: 'tims', hours: 60, did: {}, raiseHours: 59, raise: 0 });
+  rule('a raise needs 60 hours in the job first', ask().block === 'Work 1 more hours here first');
+  p.raiseHours = 60;
+  rand = () => 0.99;
+  doAction(G, 'raise');
+  rule('a no costs 3 hours and means waiting for next week', p.hours === 57 && !p.raise && ask().block === 'They said no. Ask again next week' && doAction(G, 'raise') === null && p.hours === 57);
+  p.did = {};
+  rule('a no keeps the hours already worked', p.raiseHours === 60 && !ask().block);
+  rand = () => 0;
+  doAction(G, 'raise');
+  rule('a yes in the first half adds $2 and costs 3 hours', p.hours === 54 && p.raise === 2 && p.stats.raises === 1);
+  p.did = {};
+  rule('every raise takes another 60 hours of work', ask().block === 'Work 60 more hours here first');
+  Object.assign(G, { week: LENGTHS.medium.half + 1 }); p.raiseHours = 60;
+  doAction(G, 'raise');
+  rule('in the second half it adds $3 and costs 4 hours', p.hours === 50 && p.raise === 5);
+  p.raiseHours = 60; doAction(G, 'raise');
+  rule('raises run out', p.raise === 8 && ask().block === 'They are out of raises');
+  rule('nobody is told the chances of a raise', !/%|chance/i.test(ask().note + ask().label) && !OFFERS.coach && !PICTURES.coach);
+  rand = was;
+
+  Object.assign(p, { loc: 'cinema', cash: 500, hours: 60, wb: 40, did: {} });
+  const films = Object.keys(FUN).filter(id => FUN[id].film);
+  films.forEach(id => rule(`you can watch: ${FUN[id].name}`, doAction(G, `fun:${id}`) !== null));
+  rule('movies raise Wellbeing', p.wb === 40 + 7 + 9 + 13 + 16 && p.stats.movies === 6 && new Set(films.map(id => filmOf(G, id))).size === films.length);
+
+  Object.assign(G, newAwards());
+  Object.assign(p, { cash: 0, wb: 20, home: 'room', items: {}, shares: {}, edu: {}, hoursWorked: 0, job: 'gig', been: ['home'], stats: { ...p.stats, movies: 0, raises: 0, profit: 0, studied: 0 } });
+  Object.assign(q, { cash: 0, wb: 20 });
+  checkAwards(G);
+  rule('no award without earning it', !G.wins.length);
+  p.stats.movies = 5; checkAwards(G); checkAwards(G);
+  rule('the first one there gets the prize, once', p.wb === 28 && G.wins.length === 1 && G.wins[0].first && G.awardNews.length === 1);
+  q.stats.movies = 5; checkAwards(G);
+  rule('later ones get a little something', q.wb === 22 && G.awards.films.all.length === 2 && G.awards.films.first.join() === String(p.id) && G.awardNews.length === 1);
+  p.cash = q.cash = 3000; checkAwards(G);
+  rule('a tie pays both', p.cash === 3200 && q.cash === 3200 && G.awards.nestegg.first.length === 2);
+  // Awards also count when the bills or a weekend push someone over the line, even in the last week
+  const last = newGame([seat('manny', GOAL_SETS.balanced)], 'medium'), hero = last.players[0];
+  Object.assign(last, { week: LENGTHS.medium.weeks, turn: 0, phase: 'turn', weekends: [] });
+  Object.assign(hero, { wb: 74, home: 'penthouse', food: 1, cash: 5000, did: {} });
+  last.awards.nestegg = { first: [], week: 1, all: [0] };
+  endTurn(last);
+  rule('awards are checked with the bills', !!last.awards.movingup && !last.awards.happy && last.wins.length === 1);
+  nextTurn(last);
+  rule('some awards wait for the end of the week, even the last one', last.phase === 'over' && hero.wb >= 75 && !!last.awards.happy);
+  Object.assign(last, { week: 3, phase: 'weekend', weekend: { id: WEEKENDS[0].id, picks: {}, results: null } });
+  hero.stats.movies = 5;
+  pickWeekend(last, 0, 'a');
+  rule('awards are checked after a weekend', !!last.awards.films);
+  LENGTH_LIST.forEach(length => {
+    const g = newGame([seat('manny', GOAL_SETS.balanced)], length);
+    listFor(g, AWARDS).forEach(([id]) => rule(`the award ${id} is complete in the ${length} game`, awardNeed(g, id) > 0 && prizeText(awardPrize(g, id)) && !/undefined|NaN|\{/.test(awardText(g, id)) && Number.isFinite(awardCount(g, g.players[0], id)) && awardCount(g, g.players[0], id) < awardNeed(g, id)));
+    rule(`every place can be visited in the ${length} game`, awardNeed(g, 'explorer') === listFor(g, LOCATIONS).length);
+  });
+  const old = JSON.parse(JSON.stringify(G));
+  ['awards', 'awardNews', 'wins'].forEach(key => delete old[key]);
+  old.players.forEach(x => { delete x.been; delete x.stats.profit; delete x.stats.raises; Object.assign(x, { job: 'barista', raise: 4, raiseHours: 0, exp: { barista: 90 } }); x.tiers.coach = 2; });
+  Object.assign(old, { phase: 'event', event: { kind: 'offer', id: 'coach', tier: 1 } });
+  const fixed = upgradeSave(old);
+  rule('older saves still work', fixed.phase === 'turn' && fixed.awards && fixed.players.every(x => x.been.length && x.stats.profit === 0 && x.stats.raises === 2 && x.raiseHours === 0 && tierBills(fixed, x).length === 0));
+}
+const LENGTH_LIST = Object.keys(LENGTHS);
+
 function checkRules() {
   checkPopups();
+  checkNewThings();
   seed(1);
   const G = newGame([seat('manny', GOAL_SETS.balanced)]);
+  G.awards = null; // no surprise prizes while single rules are checked
   startTurn(G);
   G.phase = 'turn';
   const p = current(G);
@@ -248,7 +345,7 @@ function checkRules() {
   let lucky = 0;
   for (let i = 0; i < 4000; i++) { G.market = newMarket('medium'); G.gossip = [{ stock: 'beaver', up: true, smart: false }]; moveMarkets(G); if (G.heard[0].right) lucky++; }
   rule('silly gossip is right about 25% of the time', lucky > 880 && lucky < 1120);
-  Object.keys(STOCKS).filter(id => id !== 'index').forEach(id => rule(`there is real news about ${id}`, NEWS[id].up.length > 1 && NEWS[id].down.length > 1));
+  Object.keys(STOCKS).filter(id => id !== 'index' && !STOCKS[id].calm).forEach(id => rule(`there is real news about ${id}`, NEWS[id].up.length > 1 && NEWS[id].down.length > 1));
   rule('prices follow true gossip and go the other way otherwise', moved > 3950);
   G.week = 1;
 
@@ -309,7 +406,7 @@ function checkRules() {
   Object.keys(LOCATIONS).forEach(id => rule(`someone works at: ${id}`, complete(id, ['stand', 'face'])));
   // The unlimited game and its silly treasures
   const endless = newGame([seat('manny', GOAL_SETS.balanced)], 'unlimited'), rich = endless.players[0];
-  Object.assign(endless, { phase: 'turn' });
+  Object.assign(endless, { phase: 'turn', awards: null });
   Object.entries(TREASURES).forEach(([id, t]) => {
     Object.assign(rich, { cash: t.price + 1, loc: t.shop, hours: 60 });
     endless.turn = 0;

@@ -14,6 +14,7 @@ let skipAI = false;
 let aiBusy = false;
 let paused = false;         // the menu is open
 let tipsOn = localStorage.getItem('rentsdue-tips') !== '0';
+let hiddenTip = '';         // the last tip someone put away
 let helpBack = null;        // where "Got it" goes after the how-to-play screen
 
 // ---------- saving ----------
@@ -56,17 +57,23 @@ function hideScreen() { $('screen').className = ''; $('screen').innerHTML = ''; 
 
 // ---------- main draw ----------
 function render() {
+  document.querySelectorAll('.profit').forEach(el => el.remove()); // it belongs to the sale that was just made
   if (!G) { drawTitle(); return; }
   save();
   const wasHidden = $('game').hidden;
   $('game').hidden = false;
-  if (!$('map').firstChild) setLight = showTown($('map'), mapTop());
+  if (!$('map').firstChild) {
+    setLight = showTown($('map'), mapTop());
+    $('map').addEventListener('framed', placeLife);
+    document.fonts.ready.then(() => { if ($('map').firstChild) fitLabels(); });
+  }
   if (wasHidden) fitLabels(); // text has no width while the game is hidden
   drawTop();
   drawTokens();
   drawHud();
   drawSide();
   drawTip();
+  showWins();
   const p = current(G);
   if (G.phase !== 'turn' || p.ai) closePanel();
   const watching = p && p.ai && ['pass', 'event', 'turn', 'receipt'].includes(G.phase);
@@ -83,11 +90,13 @@ function drawTop() {
   const hours = G.phase === 'pass' ? startHours(p) : p.hours;
   setDaylight(live && G.phase !== 'pass' ? hours / weekHours(p) : 1);
   const ticks = Array.from({ length: 12 }, (_, i) => `<i style="--f:${clamp((hours - i * 5) / 5, 0, 1)}"></i>`).join('');
-  $('top').innerHTML = `<strong class="logo">Rent's Due</strong><span class="week">Week ${G.week}${G.length === 'unlimited' ? '' : ` of ${LENGTHS[G.length].weeks}`}</span>
-    ${live ? `<span class="whose" style="--c:${COLOURS[p.colour].hex}">${badge(p.colour, 34)}<b>${possessive(p.name)} turn</b></span>
-    <span class="clock" role="img" aria-label="${hours} hours left"><span class="ticks">${ticks}</span><b>${hours} hours left</b></span>` : '<span class="whose"></span>'}
-    <button class="iconbtn" data-act="mute" aria-label="${muted ? 'Turn sound on' : 'Turn sound off'}" title="${muted ? 'Turn sound on' : 'Turn sound off'}">${icon(muted ? 'mute' : 'sound')}</button>
-    <button class="iconbtn wide" data-act="menu">Menu</button>`;
+  $('top').innerHTML = `<div class="plaque"><strong class="logo">Rent's Due</strong><span class="week">Week ${G.week}${G.length === 'unlimited' ? '' : ` of ${LENGTHS[G.length].weeks}`}</span>
+    ${live ? `<span class="whose" style="--c:${COLOURS[p.colour].hex}">${badge(p.colour, 34)}<b>${possessive(p.name)} turn</b></span></div>
+    <span class="clock plaque" role="img" aria-label="${hours} hours left"><span class="ticks">${ticks}</span><b>${hours} hours left</b></span>` : '</div><span class="clock"></span>'}
+    <button class="iconbtn plaque" data-act="mute" aria-label="${muted ? 'Turn sound on' : 'Turn sound off'}" title="${muted ? 'Turn sound on' : 'Turn sound off'}">${toy(muted ? 'mute' : 'sound')}</button>
+    ${G.phase === 'over' ? '' : `<button class="iconbtn plaque" data-act="awards" aria-label="Awards" title="Awards: things to race for">${toy('trophy')}<span>Awards</span></button>`}
+    ${G.phase === 'news' || G.phase === 'over' ? '' : '<button class="iconbtn plaque" data-act="news" title="Read this week\'s news again">News</button>'}
+    <button class="iconbtn plaque" data-act="menu">Menu</button>`;
 }
 
 // The town goes from morning to night as the hours run out.
@@ -110,7 +119,9 @@ function drawTokens() {
     el.style.transform = `translate(${l.x + (here.indexOf(q) - (here.length - 1) / 2) * 37}px, ${l.y + 43}px)`;
     el.classList.toggle('active', !!p && q.id === p.id && G.phase === 'turn');
   });
-  const mine = p && G.phase === 'turn' && !p.ai;
+  const mine = p && G.phase === 'turn' && !p.ai, spot = mine && LOCATIONS[p.loc];
+  let resized = false;
+  $('ring').innerHTML = spot ? `<ellipse cx="${spot.x}" cy="${spot.y + 43}" rx="46" ry="19"/><ellipse cx="${spot.x}" cy="${spot.y + 43}" rx="33" ry="13" fill-opacity=".5" stroke-width="3.500"/>` : '';
   document.querySelectorAll('.spot').forEach(el => { el.style.display = inGame(G, LOCATIONS[el.dataset.loc]) ? '' : 'none'; });
   document.querySelectorAll('.label').forEach(el => {
     const id = el.dataset.loc;
@@ -121,15 +132,19 @@ function drawTokens() {
     el.classList.toggle('here', at);
     el.classList.toggle('far', !!mine && h > p.hours);
     el.classList.toggle('mywork', !!mine && JOBS[p.job].loc === id);
+    if (el.dataset.plain !== String(!mine)) { el.dataset.plain = String(!mine); resized = true; }
     el.setAttribute('aria-label', `${LOCATIONS[id].name}: ${LOCATIONS[id].does}${h ? `, ${h} hours away` : ''}`);
   });
+  if (resized) fitLabels();
 }
 
 function drawTip() {
   const p = current(G);
   const mine = p && G.phase === 'turn' && !p.ai;
-  $('tip').hidden = !tipsOn;
-  $('tip').innerHTML = `${icon('bulb')}<p>${mine ? `<b>Tip:</b> ${nextTip(G, p).text}` : p && p.ai ? `${esc(p.name)} is taking a turn.` : 'Click a building to travel there.'}</p>`;
+  const text = mine ? `<b>Tip:</b> ${nextTip(G, p).text}` : p && p.ai ? `${esc(p.name)} is taking a turn.` : 'Click a building to travel there.';
+  $('tip').hidden = !tipsOn || text === hiddenTip; // put away until there is something new to say
+  $('tip').innerHTML = `${toy('bulb')}<p>${text}</p><button data-act="hidetip" aria-label="Hide this tip" title="Hide this tip">${toy('close')}</button>`;
+  $('tip').dataset.text = text;
 }
 
 function drawHud() {
@@ -139,27 +154,42 @@ function drawHud() {
   const weeks = wear ? weeksLeft(p, wear) : 0;
   const worth = invested(G, p);
   const plural = n => `${n} week${n === 1 ? '' : 's'}`;
-  const facts = [['money', 'Cash', cash$(p.cash), ''], ['bills', 'Bills this week', cash$(weeklyBill(G, p)), p.cash < weeklyBill(G, p) ? 'bad' : ''], ['food', 'Food', p.food ? plural(p.food) : 'None!', p.food ? '' : 'bad'],
+  const facts = [['cash', 'Cash', cash$(p.cash), ''], ['bills', 'Bills this week', cash$(weeklyBill(G, p)), p.cash < weeklyBill(G, p) ? 'bad' : ''], ['food', 'Food', p.food ? plural(p.food) : 'None!', p.food ? '' : 'bad'],
     ['clothes', wear ? CLOTHES[wear].name : 'Clothes', wear ? `${plural(weeks)} left` : 'None!', dressBlock(p, p.job) || weeks <= 1 ? 'bad' : ''], ['career', JOBS[p.job].name, `${cash$(wageFor(G, p, p.job))}/h`],
     ['ride', 'Travel by', p.ride ? RIDES[p.ride].name : 'Bus'], worth >= 1 ? ['chart', 'Invested', cash$(worth)] : null, p.debt ? ['card', 'Card debt', cash$(p.debt), 'bad'] : null].filter(Boolean);
-  const goals = GOALS.map(g => `<div class="goal ${g}">${icon(g)}<div><span>${GOAL_NAMES[g]}</span><b>${goalText(g, s.now[g])} <small>of ${goalText(g, s.target[g])}</small></b><div class="bar"><i style="width:${s.pct[g] * 100}%"></i></div></div></div>`).join('');
+  const goals = GOALS.map(g => `<div class="goal ${g}">${toy(g)}<div><span>${GOAL_NAMES[g]}</span><b>${goalText(g, s.now[g])} <small>of ${goalText(g, s.target[g])}</small></b><div class="bar"><i style="width:${s.pct[g] * 100}%"></i></div></div></div>`).join('');
   const old = $('hud').dataset, moved = (n, was) => (old.id === String(p.id) && was !== undefined && n !== Number(was) ? (n > Number(was) ? 'gained' : 'lost') : '');
   facts[0].push(moved(Math.round(p.cash), old.cash));
+  const before = old.cash;
   Object.assign(old, { id: p.id, cash: Math.round(p.cash) });
-  $('hud').innerHTML = `${person(p)}<div class="facts">${facts.map(([i, k, v, c, flash]) => `<span class="fact ${c || ''}">${icon(i)}<span>${k}<b class="${flash || ''}">${v}</b></span></span>`).join('')}</div>
-    <div class="goals">${goals}</div>
-    ${G.phase === 'turn' && !p.ai ? button('end', sureToEnd ? `Sure? ${p.hours} h unused` : 'End week', 'big end') : ''}`;
+  $('hud').className = 'tray';
+  const wasWide = [...$('hud').querySelectorAll('.goal .bar > i')].map(i => i.style.width), same = $('hud').dataset.shown === String(p.id);
+  $('hud').dataset.shown = p.id;
+  $('hud').innerHTML = `${person(p)}<div class="goals">${goals}</div><div class="facts">${facts.map(([i, k, v, c, flash]) => `<span class="fact ${c || ''}">${toy(i)}<span>${k}<b class="${flash || ''}">${v}</b></span></span>`).join('')}</div>
+    ${G.phase === 'turn' && !p.ai ? button('end', sureToEnd ? `Sure? ${p.hours} h unused` : 'End week', `end ${sureToEnd ? 'sure' : ''}`) : ''}`;
+  if (!same || CALM.matches) return;
+  // Bars fill from where they were, and cash counts up or down.
+  $('hud').querySelectorAll('.goal .bar > i').forEach((bar, i) => { const to = bar.style.width; if (wasWide[i] && wasWide[i] !== to) { bar.style.width = wasWide[i]; void bar.offsetWidth; bar.style.width = to; } });
+  if (facts[0][4]) countCash($('hud').querySelector('.fact b'), Number(before), Math.round(p.cash));
+}
+function countCash(el, from, to) {
+  const start = performance.now(), step = now => {
+    const t = clamp((now - start) / 230, 0, 1);
+    el.textContent = cash$(from + (to - from) * t);
+    if (t < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 function drawSide() {
-  const p = current(G);
+  const p = current(G), solo = G.players.length === 1 ? 'solo' : '';
   const cards = G.players.map(q => {
     const s = goalStatus(G, q);
-    return `<article class="card ${p && q.id === p.id && !['news', 'weekend', 'over'].includes(G.phase) ? 'now' : ''}" style="--c:${COLOURS[q.colour].hex}">
+    return `<article class="card ${solo} ${!solo && p && q.id === p.id && !['news', 'weekend', 'over'].includes(G.phase) ? 'now' : ''}" style="--c:${COLOURS[q.colour].hex}">
       ${person(q)}<div class="who"><h2>${nameTag(q)}</h2><p>${JOBS[q.job].name}${q.ai ? ' (AI)' : ''}</p></div><b class="total">${Math.floor(s.overall * 100)}%</b>
-      <div class="mini">${GOALS.map(g => `<span class="${g}" title="${GOAL_NAMES[g]}: ${goalText(g, s.now[g])} of ${goalText(g, s.target[g])}">${icon(g)}<i class="bar"><i style="width:${s.pct[g] * 100}%"></i></i><em>${s.pct[g] >= 1 ? 'Done' : `${Math.floor(s.pct[g] * 100)}%`}</em></span>`).join('')}</div></article>`;
+      <div class="mini">${GOALS.map(g => `<span class="${g}" title="${GOAL_NAMES[g]}: ${goalText(g, s.now[g])} of ${goalText(g, s.target[g])}">${toy(g)}<i class="bar"><i style="width:${s.pct[g] * 100}%"></i></i><em>${s.pct[g] >= 1 ? 'Done' : `${Math.floor(s.pct[g] * 100)}%`}</em></span>`).join('')}</div></article>`;
   }).join('');
-  $('side').innerHTML = `${cards}<div class="rumour"><h2>Heard around town</h2>${rumours(true)}${paperNotes(p, true)}</div>`;
+  $('side').innerHTML = `${cards}<div class="rumour"><h2>Heard around town</h2>${rumours(true)}</div>`;
 }
 
 // What people say will happen next week: one headline rumour, plus stock tips.
@@ -168,15 +198,10 @@ function rumours(short) {
   const hint = economyHint(G), big = G.rumour ? HEADLINES.find(h => h.id === G.rumour).rumour : G.gossip.length || hint ? '' : 'Nothing. Suspicious.';
   return `${[big, hint].filter(Boolean).map(line => `<p>${line}</p>`).join('')}${G.gossip.map(g => `<p class="gossip">${stockTag(g.stock)}${short ? `Said to ${g.up ? 'go up ▲' : 'go down ▼'}` : g.text}</p>`).join('')}`;
 }
-// The private tips a subscriber gets. Nobody sees them outside that player's own turn.
-function paperNotes(p, short) {
-  if (!p || p.ai || !p.tiers.news || !['turn', 'event'].includes(G.phase)) return '';
-  const tips = paperTips(G, p), { name } = tierOf(p, 'news'), was = p.lastTips.length ? `Last week it was right about ${p.lastTips.filter(t => t.right).length} of ${p.lastTips.length}.` : '';
-  if (short) return `<p class="gossip own"><b>${name}</b> ${tips.map(t => `<span>${stockTag(t.stock)}${t.up ? '▲' : '▼'}</span>`).join(' ')}</p>`;
-  return `<div class="tips own"><b>${name}, for your eyes only</b>${tips.map(t => `<p class="gossip">${stockTag(t.stock)}${t.text}</p>`).join('')}${was ? `<small>${was}</small>` : ''}</div>`;
-}
 const stockTag = id => `<i class="ticker" style="--k:${STOCKS[id].colour}">${STOCKS[id].tag}</i>`;
 const change = n => `<em class="${n >= 0 ? 'up' : 'down'}">${n >= 0 ? '▲' : '▼'} ${Math.abs(n * 100).toFixed(0)}%</em>`;
+// Calm things first. The three groups people see, and the exact words from data.js that belong to each.
+const RISKS = [['Low risk', ['Low risk']], ['Medium risk', ['Medium risk']], ['High risk', ['High risk', 'Very high risk', 'Extreme risk']]];
 const dealList = () => G.deals.map(d => `${dealName(d)} <b>${Math.round(d.off * 100)}% off</b>`).join('<br>') || 'Sold out.';
 
 // ---------- the stock market at the Bank ----------
@@ -187,17 +212,31 @@ function sparkline(id) {
   const [x, y] = list.length < 2 ? [100, 19] : at(list[list.length - 1], list.length - 1);
   return `<svg class="spark" viewBox="0 0 108 38" role="img" aria-label="Price over the last ${list.length} weeks"><polygon points="4,36 ${points} ${num(x)},36" fill="currentColor" opacity=".14"/><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${num(x)}" cy="${num(y)}" r="3.6" fill="currentColor"/></svg>`;
 }
+// What someone put in, what it is worth now, and the difference. put is undefined for shares bought in a very old save.
+function stake(put, now) {
+  const worth = Math.floor(now), by = worth - Math.round(put);
+  return `<dl class="stake"><div><dt>You put in</dt><dd>${put === undefined ? 'Not recorded' : cash$(put)}</dd></div><div><dt>Worth now</dt><dd>${cash$(worth)}</dd></div>${put === undefined ? '' : `<div class="${by > 0 ? 'made' : by < 0 ? 'lose' : ''}"><dt>${by > 0 ? 'Up' : by < 0 ? 'Down' : 'So far'}</dt><dd>${by > 0 ? '+' : ''}${cash$(by)}</dd></div>`}</dl>`;
+}
 function marketBoard(actions) {
   const p = current(G);
   const row = id => {
     const s = STOCKS[id], shares = p.shares[id] || 0;
     const mine = held(G, p, id);
     const keys = actions.filter(a => a.id.split(':')[1] === id).map(a => `<button class="trade ${a.id.startsWith('buy') ? 'buy' : 'sell'}" data-do="${a.id}" ${a.block ? `disabled title="${a.block}"` : a.id.startsWith('buyall') ? `title="${esc(a.note)}"` : ''}><b>${a.label}</b>${a.id.startsWith('buy') && !(a.id.startsWith('buyall') && a.block) ? `<small>${cash$(a.cost)}</small>` : ''}</button>`).join('');
-    return `<article class="stock" style="--k:${s.colour}"><div class="what"><b>${stockTag(id)}${s.name}</b><small>${s.risk}. ${s.blurb}</small></div>${sparkline(id)}<div class="price"><b>${sharePrice(G.market[id].price)}</b>${G.week > 1 ? change(weekChange(G.market[id])) : `<em>a ${s.coin ? 'coin' : 'share'}</em>`}</div><div class="mine ${shares ? '' : 'none'}"><small>${shares ? `You own ${shares.toLocaleString('en-CA')}` : 'You own'}</small><b>${shares ? cash$(Math.floor(mine)) : 'None'}</b></div><div class="trades">${keys}</div></article>`;
+    return `<article class="stock" style="--k:${s.colour}"><div class="what"><b>${stockTag(id)}${s.name}</b><small>${s.risk}. ${s.blurb}</small></div>${sparkline(id)}<div class="price"><b>${sharePrice(G.market[id].price)}</b>${G.week > 1 ? change(weekChange(G.market[id])) : `<em>a ${s.coin ? 'coin' : 'share'}</em>`}</div><div class="mine ${shares ? '' : 'none'}"><small>You own</small><b>${shares ? shares.toLocaleString('en-CA') : 'None'}</b></div>${shares ? stake(p.paid[id], mine) : ''}<div class="trades">${keys}</div></article>`;
   };
-  const rows = coin => Object.keys(G.market).filter(id => !!STOCKS[id].coin === coin).map(row).join('');
+  const all = Object.keys(G.market), kind = coin => all.filter(id => !!STOCKS[id].coin === coin);
+  const rows = coin => RISKS.map(([name, words], level) => {
+    const list = kind(coin).filter(id => words.includes(STOCKS[id].risk)).sort((a, b) => words.indexOf(STOCKS[a].risk) - words.indexOf(STOCKS[b].risk) || STOCKS[a].price - STOCKS[b].price);
+    return list.length ? `<h3 class="risk r${level}">${name}</h3>${list.map(row).join('')}` : '';
+  }).join('');
+  // Everything of one kind added up.
+  const total = coin => {
+    const mine = kind(coin).filter(id => p.shares[id]), known = mine.every(id => p.paid[id] !== undefined);
+    return mine.length > 1 ? `<div class="altogether"><b>All your ${coin ? 'crypto' : 'stocks'}</b>${stake(known ? mine.reduce((sum, id) => sum + p.paid[id], 0) : undefined, mine.reduce((sum, id) => sum + held(G, p, id), 0))}</div>` : '';
+  };
   const jump = (to, label) => `<button class="btn" data-jump="${to}"><span>${label}</span></button>`;
-  return `<nav class="jumps" aria-label="Bank sections">${jump('bank-stocks', 'Stocks')}${jump('bank-crypto', 'Crypto')}${jump('bank-card', 'Loans and card')}</nav><section><h2 id="bank-stocks">${MARKET}</h2><div class="tips"><b>Heard around town</b>${G.gossip.length ? `${G.gossip.map(g => `<p class="gossip">${stockTag(g.stock)}${g.text}</p>`).join('')}<small>Tips are about next week's prices. Some are better than others.</small>` : '<p>No stock tips this week.</p>'}</div>${paperNotes(p)}<p class="rule">Cheap shares are at the top, big money at the bottom. Dearer shares often grow faster or more calmly, but check the risk first. Prices move once a week. The biggest Buy button always leaves you ${cash$(RULES.keepBack)}. The bank rounds to whole dollars in its own favour, so buy very cheap shares in bulk.</p>${rows(false)}</section><section><h2 id="bank-crypto">Crypto</h2><p class="rule">Buy and sell coins here. It swings more than any stock, in both directions.</p>${rows(true)}</section>`;
+  return `<nav class="jumps" aria-label="Bank sections">${jump('bank-stocks', 'Stocks')}${jump('bank-crypto', 'Crypto')}${jump('bank-papers', 'Newspapers')}${jump('bank-card', 'Loans and card')}</nav><section><h2 id="bank-stocks">Stocks</h2><div class="tips"><b>Heard around town</b>${G.gossip.length ? `${G.gossip.map(g => `<p class="gossip">${stockTag(g.stock)}${g.text}</p>`).join('')}<small>Tips are about next week's prices. Some are better than others.</small>` : '<p>No stock tips this week.</p>'}</div>${total(false)}<p class="rule">The safest ones are at the top and the riskiest at the bottom. Prices move once a week. The biggest Buy button always leaves you ${cash$(RULES.keepBack)}. The bank rounds to whole dollars in its own favour, so buy very cheap shares in bulk.</p>${rows(false)}</section><section><h2 id="bank-crypto">Crypto</h2>${total(true)}<p class="rule">Coins swing more than any stock, in both directions. If two or more players buy the same coin in one week it jumps 8%, and if they sell it drops 8%. StableBuck stays out of all that.</p>${rows(true)}</section>`;
 }
 
 // ---------- jobs in the back alley ----------
@@ -243,9 +282,9 @@ function openPanel() {
   actionsHere(G).forEach(a => { (groups[a.group] = groups[a.group] || []).push(a); });
   const section = ([name, list]) => (name === MARKET ? marketBoard(list) : name === ALLEY_GROUP ? alleyBoard(list) : name === LOCKED_JOBS
     ? `<details ${wasOpen ? 'open' : ''}><summary>${list.length} more jobs, and what each one needs</summary>${lockedJobs(list)}</details>`
-    : `<section><h2${name === 'Credit card' ? ' id="bank-card"' : ''}>${name}</h2>${name === 'Homes for rent' ? '<p class="rule">Moving takes 4 h and costs one week of the new rent, on top of this week\'s rent. Your old lease ends.</p>' : ''}<div class="grid">${list.map(actionRow).join('')}</div></section>`);
+    : `<section><h2${name === 'Credit card' ? ' id="bank-card"' : name === PAPERS ? ' id="bank-papers"' : ''}>${name}</h2>${name === PAPERS ? `<p class="rule">A good paper warns you before a price falls, so you lose less. One at a time, added to your weekly bills.${p.paperBack ? ` <b>Yours saved you ${cash$(p.paperBack)} this week.</b>` : ''}</p>` : ''}${name === 'Homes for rent' ? '<p class="rule">Moving takes 4 h and costs one week of the new rent, on top of this week\'s rent. Your old lease ends.</p>' : ''}<div class="grid">${list.map(actionRow).join('')}</div></section>`);
   const table = p.loc === 'casino' && G.casino;
-  panel.innerHTML = `<div class="left ${p.loc}">${scene(G, p)}${table ? casinoTable(G.casino) : `<div class="clerk">${portrait(p.loc)}<p>${line}</p></div>`}${button('close', 'Back to map')}</div>
+  panel.innerHTML = `<div class="left ${p.loc}"><div class="clerk">${portrait(p.loc)}<p>${line}</p></div>${table ? casinoTable(G.casino) : ''}${scene(G, p)}${button('close', 'Back to map')}</div>
     <div class="actions"><header><h1 tabindex="-1">${l.name}</h1><p>${l.does}</p></header>${Object.entries(groups).sort((a, b) => (a[0] === LOCKED_JOBS) - (b[0] === LOCKED_JOBS)).map(section).join('') || `<p class="nothing">${p.loc === 'outlet' ? 'Sold out. Fresh mistakes arrive next week.' : `Nothing to do here yet. To work here, get one of its jobs at the ${LOCATIONS.jobs.name} first.`}</p>`}</div>`;
   panel.hidden = false;
   panel.classList.toggle('fresh', !same);
@@ -304,20 +343,38 @@ function celebrate(kind, before, el) {
 const CASINO_MOVES = ['slots', 'roulette', 'cards', 'hit', 'stand'];
 function act(id, el) {
   const before = { cash: current(G).cash, wb: current(G).wb };
+  current(G).sale = null;
   const message = doAction(G, id);
   if (message === null) return;
   sureToEnd = false;
   const kind = id.split(':')[0];
   const table = CASINO_MOVES.includes(kind) ? G.casino : null;
-  const caught = kind === 'crime' && current(G).did.caught;
-  celebrate(kind, before, el);
-  if (kind === 'crime') sfx(caught ? 'bad' : 'win');
+  const caught = kind === 'crime' && current(G).did.caught, refused = kind === 'raise' && current(G).did.refused;
+  if (!refused) celebrate(kind, before, el);
+  if (refused) sfx('bad');
+  else if (kind === 'crime') sfx(caught ? 'bad' : 'win');
   else if (table && !table.live) sfx(table.won ? 'win' : kind === 'slots' ? 'reels' : 'bad');
   else sfx({ work: 'coin', study: 'study', fun: 'good', sell: 'coin', half: 'coin', apply: 'good', raise: 'good' }[kind] || 'click');
-  toast(message, caught ? 'bad' : table && !table.live && !table.won ? 'plain' : 'good');
+  toast(message, caught ? 'bad' : refused || (table && !table.live && !table.won) ? 'plain' : 'good');
   if (caught && !current(G).hours) { G.phase = 'busted'; render(); return; }
   render();
   openPanel();
+  if (current(G).sale) showProfit(id, current(G).sale.profit);
+}
+
+// A small tag over the sell button: green for money made, red for money lost, compared with what those shares cost.
+const PROFIT_SHOWN = 3200;
+function showProfit(action, profit) {
+  const near = document.querySelector(`#panel [data-do="${action}"]`);
+  if (!near) return;
+  const at = near.getBoundingClientRect(), tag = document.createElement('div');
+  tag.className = `profit ${profit > 0 ? 'made' : profit < 0 ? 'lose' : 'even'}`;
+  tag.setAttribute('role', 'status');
+  tag.innerHTML = profit ? `<b>${profit > 0 ? '+' : ''}${cash$(profit)}</b><small>${profit > 0 ? 'You made money' : 'You lost money'}</small>` : '<b>$0</b><small>You broke even</small>';
+  document.body.append(tag);
+  tag.style.left = `${clamp(at.left + at.width / 2, tag.offsetWidth / 2 + 6, innerWidth - tag.offsetWidth / 2 - 6)}px`;
+  tag.style.top = `${Math.max(6, at.top - tag.offsetHeight - 9)}px`;
+  setTimeout(() => tag.remove(), PROFIT_SHOWN);
 }
 
 // ---------- full screens ----------
@@ -443,7 +500,8 @@ function priceNews() {
   return `<h2>Shop prices ${Math.abs(rate) < 0.005 ? '<em>steady</em>' : `<em class="${rate > 0 ? 'down' : 'up'}">${rate > 0 ? '▲' : '▼'} ${Math.abs(rate * 100).toFixed(1)}%</em>`}</h2><p class="verdict">${wave.title ? `<b>${wave.title}!</b> ${wave.text} ` : ''}${since ? `${Math.abs(since)}% ${since > 0 ? 'above' : 'below'} week 1.` : ''}</p>`;
 }
 
-function drawNews() {
+// again = someone reopened it during the week, so its button only closes it.
+function drawNews(again = false) {
   const order = G.order.map(id => `<li>${nameTag(G.players[id])}</li>`).join('');
   showScreen(`<div class="paper"><p class="masthead">The Daily Overdraft</p><p class="dateline">Week ${G.week}. Price: too much.</p>
     <div class="lead ${G.front ? 'two' : ''}"><section><h1>${G.headline.title}</h1><p class="story">${G.headline.text}</p></section>${G.front ? `<aside class="front">${person(G.players[G.front.id])}<div><h2>${esc(G.front.title)}</h2><p>${esc(G.front.text)}</p></div></aside>` : ''}</div>
@@ -452,7 +510,7 @@ function drawNews() {
     <section><h2>Heard around town</h2>${rumours()}</section>
     <section><h2>At the ${LOCATIONS.outlet.name}</h2><p>${dealList()}</p><h2>This week's order</h2><ol>${order}</ol></section></div>
     ${G.notices.length ? `<p class="notices"><b>Town notices</b>${G.notices.map(n => `<span>${esc(n)}</span>`).join(' ')}</p>` : ''}
-    ${button('week', G.week === 1 ? 'Face the week' : 'Start the week', 'big', 'data-focus')}</div>`, 'veil');
+    ${again === true ? button('newsdone', 'Back to the game', 'big', 'data-focus') : button('week', G.week === 1 ? 'Face the week' : 'Start the week', 'big', 'data-focus')}</div>`, 'veil');
 }
 
 function drawPass(p) {
@@ -517,9 +575,9 @@ function chooseWeekend(id, option) {
   render();
 }
 
-const AWARDS = [
+const BEST_AT = [
   ['earned', 'Most capitalism', n => `earned ${cash$(n)}`], ['takeout', 'Friend of the delivery app', n => `${n} weeks of takeout`], ['interest', 'Bank\'s favourite customer', n => `paid ${cash$(n)} in interest`],
-  ['studied', 'Professional student', n => `${n} hours of study`], ['fun', 'Most emotionally available', n => `${n} hours of self-care`], ['trips', 'Frequent mover', n => `${n} trips across town`], ['casino', 'The casino thanks you', n => `lost ${cash$(n)} there`], ['crime', 'Most wanted', n => `made ${cash$(n)} in the alley`], ['robbed', 'Needed a safe', n => `robbed of ${cash$(n)}`],
+  ['profit', 'Wolf of Small Street', n => `made ${cash$(n)} selling investments`], ['studied', 'Professional student', n => `${n} hours of study`], ['fun', 'Most emotionally available', n => `${n} hours of self-care`], ['trips', 'Frequent mover', n => `${n} trips across town`], ['casino', 'The casino thanks you', n => `lost ${cash$(n)} there`], ['crime', 'Most wanted', n => `made ${cash$(n)} in the alley`], ['robbed', 'Needed a safe', n => `robbed of ${cash$(n)}`],
 ];
 // One framed certificate per player, best life first. The buttons on top switch between them.
 let certificateOf = null;
@@ -529,6 +587,7 @@ function certificateStats(p) {
     ['Weeks survived', G.week], ['Net worth', cash$(netWorth(G, p))], ['Final job', JOBS[p.job].name], ['Home', HOMES[p.home].name],
     ['Earned at work', cash$(s.earned)], ['Rent paid', cash$(s.rent)], ['Time at work', hours(p.hoursWorked)], ['Time studying', hours(s.studied)],
     ['Time having fun', hours(s.fun)], ['Trips across town', s.trips.toLocaleString('en-CA')], [s.casino > 0 ? 'Lost at the casino' : 'Won at the casino', cash$(Math.abs(s.casino))], ['Made in the alley', cash$(s.crime)],
+    ['Awards won', `${awardsOf(G, p).length} of ${listFor(G, AWARDS).length}`], ['Movies seen', s.movies.toLocaleString('en-CA')],
   ];
 }
 function drawCertificate() {
@@ -554,8 +613,8 @@ function drawOver() {
   setTimeout(() => { burst('confetti', innerWidth * 0.3, innerHeight * 0.45, 0.6); burst('confetti', innerWidth * 0.7, innerHeight * 0.45, 0.6); }, 200);
   const winner = G.players[G.winner];
   const ranked = [winner, ...G.players.filter(p => p !== winner).sort((a, b) => score(G, b) - score(G, a))];
-  const rows = ranked.map((p, i) => { const s = goalStatus(G, p); return `<tr style="--c:${COLOURS[p.colour].hex}"><th scope="row">${i + 1}. ${nameTag(p)}<small>${JOBS[p.job].name}, ${HOMES[p.home].name.toLowerCase()}</small></th>${GOALS.map(g => `<td class="${g}">${goalText(g, s.now[g])} <small>of ${goalText(g, s.target[g])}</small><i class="bar"><i style="width:${s.pct[g] * 100}%"></i></i></td>`).join('')}<td><b>${Math.floor(s.overall * 100)}%</b></td></tr>`; }).join('');
-  const awards = AWARDS.map(([key, title, say]) => { const best = [...G.players].sort((a, b) => b.stats[key] - a.stats[key])[0]; return best.stats[key] > 0 ? `<li><b>${title}</b>${nameTag(best)}<small>${say(best.stats[key])}</small></li>` : ''; }).join('');
+  const rows = ranked.map((p, i) => { const s = goalStatus(G, p); return `<tr style="--c:${COLOURS[p.colour].hex}"><th scope="row">${i + 1}. ${nameTag(p)}<small>${JOBS[p.job].name}, ${HOMES[p.home].name.toLowerCase()}. ${awardsOf(G, p).length} award${awardsOf(G, p).length === 1 ? '' : 's'}</small></th>${GOALS.map(g => `<td class="${g}">${goalText(g, s.now[g])} <small>of ${goalText(g, s.target[g])}</small><i class="bar"><i style="width:${s.pct[g] * 100}%"></i></i></td>`).join('')}<td><b>${Math.floor(s.overall * 100)}%</b></td></tr>`; }).join('');
+  const awards = BEST_AT.map(([key, title, say]) => { const best = [...G.players].sort((a, b) => b.stats[key] - a.stats[key])[0]; return best.stats[key] > 0 ? `<li><b>${title}</b>${nameTag(best)}<small>${say(best.stats[key])}</small></li>` : ''; }).join('');
   showScreen(`<div class="over"><div class="champ" style="--c:${COLOURS[winner.colour].hex}">${playerPortrait(winner)}<div><h1>${esc(winner.name)} wins at adulthood</h1><p>${G.byTime ? `Nobody hit every target by week ${G.week}, so the closest one wins. Very adult.` : `Hit every target in week ${G.week}. Rent is still due on Sunday.`}</p></div></div>
     <table><thead><tr><th>Player</th>${GOALS.map(g => `<th>${GOAL_NAMES[g]}</th>`).join('')}<th>Total</th></tr></thead><tbody>${rows}</tbody></table>
     <ul class="awards">${awards}</ul><div class="row">${button('setup', 'New game', 'big', 'data-focus')}${button('title', 'Title screen')}</div></div>`);
@@ -569,6 +628,42 @@ function drawMenu() {
     <div class="switches">${toggle('music', 'Music', musicOn)}${toggle('mute', 'All sound', !muted)}${toggle('tips', 'Tips on the map', tipsOn)}</div>
     <div class="row">${button('resume', 'Keep playing', 'big', 'data-focus')}${button('help', 'How to play', 'large')}${button('title', 'Save and quit', 'large')}</div>
     ${G.length === 'unlimited' ? `<p class="retire">${button('retire', sureToRetire ? 'Sure? This ends the game for everyone' : 'Retire and get your certificate')}</p>` : ''}</div>`, 'veil');
+}
+
+// ---------- awards ----------
+const AWARD_ICON = { worth: 'money', profit: 'chart', career: 'career', raises: 'cash', worked: 'career', courses: 'education', studied: 'education', wellbeing: 'wellbeing', movies: 'film', things: 'home', home: 'home', places: 'place', treasures: 'trophy' };
+function drawAwards() {
+  paused = true;
+  const people = humans(), p = people.length === 1 ? people[0] : current(G) || G.players[0], alone = G.players.length === 1;
+  const card = ([id, award]) => {
+    const got = G.awards[id], mine = !!got && got.all.includes(p.id), need = awardNeed(G, id), now = clamp(awardCount(G, p, id), 0, need);
+    const show = n => (award.money ? cash$(n) : Math.floor(n).toLocaleString('en-CA'));
+    const names = got && got.first.map(n => `${badge(G.players[n].colour, 18)} ${esc(G.players[n].name)}`).join(' and ');
+    const others = got ? got.all.filter(n => !got.first.includes(n)) : [];
+    return `<li class="${mine ? 'won' : ''}">${toy(AWARD_ICON[award.what])}<h2>${award.name}</h2><p>${awardText(G, id)}</p>
+      <div class="way"><i class="bar"><i style="width:${mine ? 100 : now / need * 100}%"></i></i><b>${mine ? 'Done' : `${show(now)} of ${show(need)}`}</b></div>
+      <small>${got ? `${alone ? `Won in week ${got.week}` : `First: ${names}, week ${got.week}`}${others.length ? `. Then ${others.map(n => badge(G.players[n].colour, 18)).join(' ')}` : ''}` : `Prize: <b>${prizeText(awardPrize(G, id))}</b>`}</small></li>`;
+  };
+  const list = listFor(G, AWARDS), open = list.filter(([id]) => !G.awards[id]).length;
+  showScreen(`<div class="trophies"><header><div><h1>Awards</h1><p>${alone ? 'Get there and the prize is yours.' : `The first one there wins the prize. Everyone after that gets ${prizeText(LATE_PRIZE)}.`} ${open ? `${open} still up for grabs.` : 'Every prize has been won.'}</p></div><p class="whose">${alone ? '' : `${badge(p.colour, 24)} ${possessive(p.name)} progress`}</p>${button('awardsdone', 'Back to the game', 'big', 'data-focus')}</header>
+    <ul>${list.map(card).join('')}</ul></div>`, 'veil');
+}
+
+// One banner for the awards that were just won. It never gets in the way of a click. The news page has its own list.
+const WIN_SHOWN = 5500, WINS_AT_ONCE = 3;
+function showWins() {
+  if (!G || !G.wins || !G.wins.length) return;
+  const won = [...G.wins].sort((a, b) => b.first - a.first);
+  G.wins = [];
+  save();
+  if (won.some(w => !G.players[w.player].ai)) sfx('win');
+  if (G.phase === 'news') return;
+  const line = w => `<p><b>${AWARDS[w.id].name}</b>${G.players.length === 1 ? 'You did it!' : `${esc(G.players[w.player].name)} ${w.first ? 'got there first!' : 'got there too.'}`} <em>${w.prize}</em></p>`;
+  const more = won.length - WINS_AT_ONCE, el = document.createElement('div');
+  el.className = 'win';
+  el.innerHTML = `${toy('trophy')}<div>${won.slice(0, WINS_AT_ONCE).map(line).join('')}${more > 0 ? `<p>And ${more} more. See Awards.</p>` : ''}</div>`;
+  $('wins').replaceChildren(el);
+  setTimeout(() => el.remove(), WIN_SHOWN);
 }
 
 // ---------- AI turns ----------
@@ -586,7 +681,7 @@ async function runAI() {
     else if (G.phase === 'turn') { const step = aiStep(G); if (step) text = step.text; else { endTurn(G); text = 'Pays the bills'; } }
     else nextTurn(G);
     if (!skipAI && G.phase !== 'receipt' && playing()) {
-      save(); drawTop(); drawTokens(); drawHud(); drawSide(); drawTip();
+      save(); showWins(); drawTop(); drawTokens(); drawHud(); drawSide(); drawTip();
       $('caption').innerHTML = `${person(p)}<p><b>${esc(p.name)}</b>${esc(text)}</p>${button('skip', 'Skip')}`;
       await wait(text.length > 60 ? 900 : 480);
     }
@@ -599,12 +694,13 @@ async function runAI() {
 // ---------- clicks and keys ----------
 const ACTS = {
   title: () => { paused = false; G = null; render(); },
-  continue: () => { G = loadSave(); $('tokens') && ($('tokens').innerHTML = ''); render(); },
+  continue: () => { G = upgradeSave(loadSave()); $('tokens') && ($('tokens').innerHTML = ''); render(); },
   setup: () => { G = null; seats = freshSeats(); drawSetup(); },
   start: startGame,
-  mute: () => { setMuted(!muted); drawTop(); if (paused) { drawMenu(); refocus({ act: 'mute' }); } else $('top').querySelector('[data-act=mute]').focus(); },
+  mute: () => { setMuted(!muted); drawTop(); if ($('screen').querySelector('.switches')) { drawMenu(); refocus({ act: 'mute' }); } else $('top').querySelector('[data-act=mute]').focus(); },
   music: () => { setMusic(!musicOn); drawMenu(); refocus({ act: 'music' }); },
   tips: () => { tipsOn = !tipsOn; localStorage.setItem('rentsdue-tips', tipsOn ? '1' : '0'); drawMenu(); refocus({ act: 'tips' }); },
+  hidetip: () => { hiddenTip = $('tip').dataset.text; $('tip').hidden = true; },
   help: () => { helpBack = paused ? drawMenu : render; drawHelp(); },
   'help-ok': () => { localStorage.setItem('rentsdue-seen-help', '1'); helpBack(); },
   menu: () => { sureToRetire = false; drawMenu(); },
@@ -612,6 +708,10 @@ const ACTS = {
     if (!sureToRetire) { sureToRetire = true; drawMenu(); refocus({ act: 'retire' }); return; }
     paused = false; certificateOf = null; closePanel(); retire(G); sfx('win'); render();
   },
+  news: () => { paused = true; drawNews(true); },
+  newsdone: () => { paused = false; render(); const back = $('top').querySelector('[data-act=news]'); if (back && document.activeElement === document.body) back.focus(); },
+  awards: () => { drawAwards(); },
+  awardsdone: () => { paused = false; render(); const back = $('top').querySelector('[data-act=awards]'); if (back && document.activeElement === document.body) back.focus(); },
   resume: () => { paused = false; render(); if (document.activeElement === document.body) $('top').querySelector('[data-act=menu]').focus(); },
   week: () => { G.phase = 'pass'; render(); },
   begin: beginTurn,
@@ -631,6 +731,7 @@ const ACTS = {
 document.addEventListener('click', e => {
   startAudio();
   const place = e.target.closest('.place');
+  if (place && touching && pointedAt !== place.dataset.loc) { pointAt(place.dataset.loc); return; } // on a touch screen the first tap only shows what a place is
   if (place) { if (e.detail < 2) goTo(place.dataset.loc); return; } // the second half of a double click must not start a trip
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
@@ -646,14 +747,23 @@ document.addEventListener('click', e => {
   else if (b.dataset.seat) setupClick(b);
 });
 // Hovering a building also lights up its label, and the other way round.
-document.addEventListener('mouseover', e => {
-  const place = e.target.closest('.place');
-  document.querySelectorAll('#map .place').forEach(el => el.classList.toggle('hot', !!place && el.dataset.loc === place.dataset.loc));
-});
+let pointedAt = null, touching = false;
+function pointAt(id) {
+  if (id === pointedAt) return;
+  pointedAt = id;
+  document.querySelectorAll('#map .place').forEach(el => el.classList.toggle('hot', el.dataset.loc === id));
+  if ($('does')) showDoes(id);
+  liftPlace(id);
+}
+document.addEventListener('pointerdown', e => { touching = e.pointerType === 'touch'; document.body.classList.remove('tabbing'); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Tab') document.body.classList.add('tabbing'); }, true);
+document.addEventListener('pointerover', e => { if (e.pointerType === 'touch') return; const place = e.target.closest && e.target.closest('#map .place'); pointAt(place ? place.dataset.loc : null); });
+document.addEventListener('focusin', e => { const label = e.target.closest('.label'); if (label && label.matches(':focus-visible')) pointAt(label.dataset.loc); });
+document.addEventListener('focusout', e => { if (e.target.closest('.label')) pointAt(null); });
 document.addEventListener('input', e => { if (e.target.dataset.seat) seats[e.target.dataset.seat].name = e.target.value; });
 document.addEventListener('keydown', e => {
   if (e.repeat && (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('button, .place')) { e.preventDefault(); return; } // holding a key must not skip screens
-  if (e.key === 'Escape') { if (paused) ACTS.resume(); else if (!$('panel').hidden) ACTS.close(); return; }
+  if (e.key === 'Escape') { const back = $('screen').querySelector('[data-act=awardsdone], [data-act=newsdone]'); if (back) ACTS[back.dataset.act](); else if (paused) ACTS.resume(); else if (!$('panel').hidden) ACTS.close(); return; }
   const place = e.target.closest && e.target.closest('.place');
   if (place && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); goTo(place.dataset.loc); return; }
   if (!G || G.phase !== 'weekend' || e.repeat || paused || e.ctrlKey || e.metaKey || e.altKey) return;

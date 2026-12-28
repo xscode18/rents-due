@@ -6,7 +6,6 @@
 const tierOf = (p, kind) => (p.tiers[kind] ? OFFERS[kind].tiers[p.tiers[kind] - 1] : null);
 const cardLimit = p => (p.tiers.card ? tierOf(p, 'card').limit * scaleOf(p) : RULES.borrowLimit);
 const loanSize = p => (p.tiers.card ? tierOf(p, 'card').loan * scaleOf(p) : RULES.loan);
-const coachOf = p => tierOf(p, 'coach') || RAISE;
 const guarded = p => !!p.tiers.pet && !!tierOf(p, 'pet').guard;
 // The share of a loss that insurance pays back. what = 'stolen' or 'bills'.
 const covered = (p, what) => (p.tiers.insurance ? tierOf(p, 'insurance')[what] : 0);
@@ -20,10 +19,10 @@ function tierBills(G, p) {
 }
 
 // Shown at home, next to the other subscriptions.
-function addTierCancels(G, p, add) {
-  Object.keys(OFFERS).filter(kind => p.tiers[kind] && !OFFERS[kind].once).forEach(kind => {
+function addTierCancels(G, p, add, kinds = Object.keys(OFFERS), group = 'Weekly subscriptions') {
+  kinds.filter(kind => p.tiers[kind] && !OFFERS[kind].once).forEach(kind => {
     const tier = tierOf(p, kind), pet = OFFERS[kind].food;
-    add(`drop:${kind}`, 'Weekly subscriptions', pet ? `Find a new home for your ${tier.name.toLowerCase()}` : `Cancel: ${tier.name}`, `${cash$(todays(G, tier.price))} a week. ${tier.gives.replace('{limit}', cash$(cardLimit(p)))}`, 1, 0, () => {
+    add(`drop:${kind}`, group, pet ? `Find a new home for your ${tier.name.toLowerCase()}` : `Cancel: ${tier.name}`, `${cash$(todays(G, tier.price))} a week. ${kind === 'news' ? paperGives(tier) : tier.gives.replace('{limit}', cash$(cardLimit(p)))}`, 1, 0, () => {
       if (!p.did[`paid:${kind}`]) p.did.leftover = [...(p.did.leftover || []), { label: billName(kind, tier), amount: todays(G, tier.price) }];
       p.tiers[kind] = 0;
       return pet ? 'It looked back once. You did not cry. Much.' : 'Cancelled. You still pay for this week.';
@@ -53,7 +52,7 @@ const bestTier = (G, kind) => OFFERS[kind].tiers.reduce((best, t, i) => (inGame(
 const bestBox = G => BOXES.reduce((best, b, i) => (inGame(G, b) && G.week >= Math.round(b.from * paceOf(G)) ? i + 1 : best), 0);
 const ticketsOf = (G, p) => G.lottery.sold[p.id] || 0;
 
-// Some pop-ups can't wait: a dare to answer, taxes, and a new and better newspaper.
+// Some pop-ups can't wait: a dare to answer, and taxes.
 function urgentPopup(G, p) {
   if (G.week === 1) return null;
   const dare = G.bets.find(b => b.to === p.id && b.state === 'asked');
@@ -63,10 +62,7 @@ function urgentPopup(G, p) {
     Object.assign(p, { taxed: G.week, taxFrom: p.stats.earned });
     if (due >= 10) return { kind: 'tax', earned, due, result: null };
   }
-  const paper = bestTier(G, 'news');
-  if (paper <= p.tiers.news || paper <= (p.asked.paper || 0) || p.did.popup) return null;
-  Object.assign(p.asked, { paper, news: G.week });
-  return { kind: 'offer', id: 'news', tier: paper, result: null };
+  return null;
 }
 
 function drawPopup(G, p) {
@@ -85,17 +81,16 @@ function drawPopup(G, p) {
 function openOffers(G, p) {
   const ready = id => G.week - (p.asked[id] === undefined ? -99 : p.asked[id]) >= POPUPS.again;
   const wants = {
-    card: !p.frozen, coach: p.job !== 'gig' && p.raise < RAISE.raise * RAISE.most,
+    card: !p.frozen,
     lottery: ticketsOf(G, p) < LOTTERY.most, box: bestBox(G) > 0, cousin: !p.loan,
     dare: G.players.length > 1 && G.week + DARE.weeks < LENGTHS[G.length].weeks && !G.bets.some(b => b.by === p.id),
   };
-  return [...Object.keys(OFFERS).filter(id => bestTier(G, id) > p.tiers[id]), 'lottery', 'dare', 'box', 'cousin'].filter(id => ready(id) && wants[id] !== false);
+  return [...Object.keys(OFFERS).filter(id => !OFFERS[id].shop && bestTier(G, id) > p.tiers[id]), 'lottery', 'dare', 'box', 'cousin'].filter(id => ready(id) && wants[id] !== false);
 }
 
 // After a pop-up is answered. An urgent one can follow another.
 function closeEvent(G) {
   const p = current(G);
-  p.did.popup = 1;
   G.event = urgentPopup(G, p);
   G.phase = G.event ? 'event' : 'turn';
 }
@@ -121,7 +116,6 @@ const POPUP = {
         run: () => {
           p.tiers[e.id] = e.tier;
           p.did[`paid:${e.id}`] = 1;
-          if (e.id === 'news') needStories(G, t.tips);
           if (e.id === 'pet') note(G, p, 'pet', 1, t.name.toLowerCase());
           return { text: offer.done, changes: [says(t.name), ...payNow(p, price)] };
         },

@@ -31,18 +31,20 @@ Close the black window. Your game is saved in the browser after every move, so c
 - Eat every week: buy groceries at Wallet-Mart, or a week of meals at Tim Snortons Café that usually costs more but takes no time. Without a fridge you can only keep one week of food.
 - Watts Up Electronics sells appliances and tech, and what you buy appears in your home. Whoopsie Discounts has one to three random items from the other shops at 10 to 15% off. They change every week.
 - Rent-a-Hovel Homes is where you move to a nicer home and sign a lease, which stops your rent going up.
-- The Bank of Nope sells whole shares, from a few dollars each to thousands. Dearer ones tend to grow faster or more calmly. Prices move once a week, and some stock tips are more believable than others. Crypto has its own section there.
+- The Bank of Nope sells whole shares, from a few dollars each to thousands. Dearer ones tend to grow faster or more calmly. Stocks and crypto are sorted from low to high risk, and each one you own shows what you put in and what it is worth now. Prices move once a week, and some stock tips are more believable than others.
 - Looty Alley lets you risk hours for money. Better equipment unlocks better-paid jobs, each with a careful and a risky version. If you get caught you lose the hours you risked, and any you don't have come off next week.
 - Very rarely you get robbed at home or on the street. A safe from Watts Up Electronics protects you.
 - Lose-a-Loonie Casino has slots, roulette and blackjack. On average you lose a little.
 - Rent, food and subscriptions are charged when you end your week. Anything you can't pay goes on your credit card.
-- Keep some Wellbeing. Below 30 you lose 5 hours next week, and below 15 you lose 15. Huff and Puff Gym has cheap workouts, quicker treats that cost more, and a spa pass that works every week on its own.
+- Keep some Wellbeing. Below 30 you lose 5 hours next week, and below 15 you lose 15. Huff and Puff Gym has cheap workouts, quicker treats that cost more, and a spa pass that works every week on its own. Snoreplex Theater next door shows four movies a week.
+- After 60 hours in a job you can ask for a raise. Asking costs 3 hours in the first half of a game for $2 an hour more, and 4 hours later on for $3 more. Every raise takes another 60 hours of work. If they say no, you keep your hours and can ask again next week.
+- The Awards button shows things to race for. The first player to get there wins a prize, and everyone after that gets a little Wellbeing.
 - Whoever is furthest behind goes first each week.
 - Every third week, up to week 18 in a Medium game, is a Weekend. Everyone picks at once: player 1 uses Q or A, player 2 R or F, player 3 U or J, player 4 P or L.
 - The first to reach all four targets wins, after everyone finishes that week. If nobody has by week 24 (52 in a Long game), the closest player wins.
 
 ## Change prices, jobs and events
-Edit `data.js`, save it, then refresh the browser. Everything is there: rent, wages, courses, food, clothes, appliances, rides, stocks, alley jobs, robbery odds, casino bets, characters and all 30 events. Notes in the file explain each field.
+Edit `data.js`, save it, then refresh the browser. Everything is there: rent, wages, courses, food, clothes, appliances, rides, stocks, alley jobs, robbery odds, casino bets, characters, awards and all 30 events. Notes in the file explain each field.
 
 If you change a lot of numbers, run `node test.js` in this folder. It plays 400 AI-only games (4 sets of 100) and shows who wins and how long games last.
 
@@ -51,15 +53,21 @@ If you change a lot of numbers, run `node test.js` in this folder. It plays 400 
 |---|---|
 | `data.js` | Prices, jobs, courses, characters, events and jokes |
 | `game.js` | The rules |
-| `market.js` | The stock market and its rumours, newspapers' tips, inflation and deflation |
-| `offers.js` | Pop-ups: newspapers, cards, pets, insurance, coaches, dares, the lottery, taxes and the front page |
+| `market.js` | The stock market and its rumours, newspapers, inflation and deflation |
+| `offers.js` | Pop-ups: cards, pets, insurance, dares, the lottery, taxes and the front page |
+| `awards.js` | The awards players race for |
 | `ai.js` | How the AI players think |
 | `ui.js` | Screens, clicks, keys and saving |
 | `art.js` | Drawing tools and icons |
 | `people.js` | Puts the people on the screen |
 | `pictures.js` | The pictures of everyone, made with an AI image generator |
 | `town.js`, `rooms.js` | The map, and the inside of each place |
-| `style.css` | Layout, colours and buttons |
+| `theme.css` | Every colour, font, corner and shadow of the map screen |
+| `map.css` | The map screen and the panels floating over it |
+| `retro.css` | Which old-console frame goes around each panel, card and button |
+| `frames.js` | Draws those frames, using the colours in `theme.css` and `style.css` |
+| `style.css` | The other screens |
+| `fonts` | Lilita One and Nunito, both free under the Open Font License |
 | `sound.js` | Music and sound effects |
 | `fx.js` | Coins, hearts, confetti and other small movements |
 | `server.js`, `start.bat` | Starts the game and shares it on your Wi-Fi |
